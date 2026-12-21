@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Confirm a reviewed testnet transfer with Face ID.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a recipient’s address when you tap Scan.</string>
 	<key>UILaunchScreen</key>

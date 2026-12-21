@@ -49,7 +49,7 @@ final class NoraScreenshots: XCTestCase {
     }
 
     private func screenPair(_ mode: String, arguments: [String]) {
-        let app = launch(arguments + ["--nora-populated", "-nora.welcomed", "YES"])
+        let app = launch(arguments + ["--nora-populated"])
         enterSend(app)
         XCTAssertTrue(app.buttons["review"].waitForExistence(timeout: 5))
         capture("Send-\(mode)", app: app)
@@ -59,7 +59,7 @@ final class NoraScreenshots: XCTestCase {
     }
 
     func testDarkTransfer() {
-        let app = launch(["-nora.welcomed", "NO"])
+        let app = launch(["--nora-welcome"])
         if app.buttons["Continue to Send"].exists { capture("Welcome-dark", app: app) }
         enterSend(app)
         capture("Send-empty-dark", app: app)
@@ -89,7 +89,7 @@ final class NoraScreenshots: XCTestCase {
     }
 
     func testFailed() {
-        let app = launch(["--nora-populated", "--nora-fixture-failed", "-nora.welcomed", "YES"])
+        let app = launch(["--nora-populated", "--nora-fixture-failed"])
         enterSend(app)
         review(app)
         let confirm = app.buttons["confirm"]

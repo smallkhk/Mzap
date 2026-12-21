@@ -7,6 +7,16 @@ struct NoraApp: App {
     @AppStorage("nora.welcomed") private var welcomed = false
     @Environment(\.scenePhase) private var scene
     @State private var tab = 0
+    @State private var fixtureWelcomed = false
+
+    private var hasWelcomed: Bool {
+        #if DEBUG
+        if model.fixture {
+            return fixtureWelcomed || !ProcessInfo.processInfo.arguments.contains("--nora-welcome")
+        }
+        #endif
+        return welcomed
+    }
 
     private var theme: ColorScheme? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -20,7 +30,7 @@ struct NoraApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if welcomed {
+                if hasWelcomed {
                     VStack(spacing: 0) {
                         if model.fixture {
                             EnvironmentBadge(text: "FIXTURE · NO FUNDS").padding(.vertical, 4)
@@ -35,7 +45,10 @@ struct NoraApp: App {
                         }
                     }.background(NoraColor.canvas)
                 } else {
-                    WelcomeView(fixture: model.fixture) { welcomed = true }
+                    WelcomeView(fixture: model.fixture) {
+                        if model.fixture { fixtureWelcomed = true }
+                        else { welcomed = true }
+                    }
                 }
             }
             .foregroundStyle(NoraColor.text)
