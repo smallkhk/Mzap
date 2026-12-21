@@ -24,17 +24,17 @@ final class NoraScreenshots: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
     }
 
-    private func fill(_ app: XCUIApplication) {
+    private func scanAddress(_ app: XCUIApplication) {
         let scan = app.buttons["Scan"]
         if !scan.isHittable { app.swipeUp() }
         scan.tap()
         app.buttons["Use fixture QR address"].tap()
-        XCTAssertNotNil(app.textFields["recipient"].firstMatch.value)
-        let amount = app.textFields["amount"]
-        if !amount.isHittable { app.swipeUp() }
-        amount.tap()
-        amount.typeText("12.5")
-        app.swipeDown()
+        let address = app.textFields["recipient"].firstMatch
+        let filled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL"), object: address
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 8), .completed)
+        XCTAssertFalse(app.buttons["review"].isEnabled)
     }
 
     private func review(_ app: XCUIApplication) {
@@ -53,6 +53,8 @@ final class NoraScreenshots: XCTestCase {
         enterSend(app)
         XCTAssertTrue(app.buttons["review"].waitForExistence(timeout: 5))
         capture("Send-\(mode)", app: app)
+        app.swipeUp()
+        capture("Send-amount-\(mode)", app: app)
         review(app)
         XCTAssertTrue(app.buttons["confirm"].waitForExistence(timeout: 5))
         capture("Review-\(mode)", app: app)
@@ -66,26 +68,34 @@ final class NoraScreenshots: XCTestCase {
         app.buttons["asset-picker"].tap()
         capture("Picker-dark", app: app)
         app.buttons["Close"].tap()
-        fill(app)
-        capture("Send-dark", app: app)
-        review(app)
-        XCTAssertTrue(app.buttons["confirm"].waitForExistence(timeout: 5))
-        capture("Review-dark", app: app)
-        app.buttons["confirm"].tap()
-        let pending = row("PENDING", app: app)
+        scanAddress(app)
+        app.terminate()
+        let populated = launch(["--nora-populated"])
+        enterSend(populated)
+        capture("Send-dark", app: populated)
+        populated.swipeUp()
+        capture("Send-amount-dark", app: populated)
+        review(populated)
+        XCTAssertTrue(populated.buttons["confirm"].waitForExistence(timeout: 5))
+        capture("Review-dark", app: populated)
+        populated.buttons["confirm"].tap()
+        let pending = row("PENDING", app: populated)
         XCTAssertTrue(pending.waitForExistence(timeout: 6))
-        capture("Pending-dark", app: app)
-        let confirmed = row("CONFIRMED", app: app)
+        capture("Pending-dark", app: populated)
+        let confirmed = row("CONFIRMED", app: populated)
         XCTAssertTrue(confirmed.waitForExistence(timeout: 15))
-        capture("History-dark", app: app)
+        capture("History-dark", app: populated)
         confirmed.tap()
-        XCTAssertTrue(app.navigationBars["Nora receipt"].waitForExistence(timeout: 5))
-        capture("Receipt-dark", app: app)
-        app.tabBars.buttons["Settings"].tap()
-        capture("Settings-dark", app: app)
-        if !app.staticTexts["About Nora"].isHittable { app.swipeUp() }
-        app.staticTexts["About Nora"].tap()
-        capture("About-dark", app: app)
+        XCTAssertTrue(populated.navigationBars["Nora receipt"].waitForExistence(timeout: 5))
+        capture("Receipt-dark", app: populated)
+        populated.tabBars.buttons["Settings"].tap()
+        capture("Settings-dark", app: populated)
+        let about = populated.staticTexts["About Nora"]
+        for _ in 0..<3 where !about.isHittable { populated.swipeUp() }
+        XCTAssertTrue(about.isHittable)
+        about.tap()
+        XCTAssertTrue(populated.navigationBars["About Nora"].waitForExistence(timeout: 5))
+        capture("About-dark", app: populated)
     }
 
     func testFailed() {
