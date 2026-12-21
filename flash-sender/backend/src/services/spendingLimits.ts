@@ -3,6 +3,7 @@ import { prisma } from '../lib/db';
 import { formatAmount, parseAmount } from '../lib/amount';
 import { badRequest } from '../lib/errors';
 import { recordAudit } from './audit';
+import { configuredAssets, isShastaAsset, shastaOperator } from './tronShasta';
 
 /**
  * Reading and writing spending limits, shared between the admin dashboard
@@ -35,6 +36,9 @@ export async function listLimitsFor(clientId: string) {
     where: { assetId: { in: limits.map((l) => l.assetId) } },
   });
   const decimalsByAsset = new Map(assets.map((a) => [a.assetId, a.decimals]));
+  if (shastaOperator(clientId)) {
+    for (const asset of configuredAssets()) decimalsByAsset.set(asset.id, asset.decimals);
+  }
 
   return limits.map((limit) => {
     const decimals = decimalsByAsset.get(limit.assetId) ?? 18;
@@ -64,12 +68,15 @@ export async function setLimitFor(
   // private asset (see config.routes.ts) is invisible to the admin
   // dashboard by design. A client granting itself a limit may use the
   // shared catalog or its own private assets, but never another client's.
-  const asset = await prisma.asset.findFirst({
-    where:
-      actorType === 'admin'
-        ? { assetId: input.assetId, clientId: null }
-        : { assetId: input.assetId, OR: [{ clientId: null }, { clientId }] },
-  });
+  const asset = isShastaAsset(input.assetId)
+    ? actorType === 'admin' && shastaOperator(clientId)
+      ? configuredAssets().find((entry) => entry.id === input.assetId)
+      : undefined
+    : await prisma.asset.findFirst({
+        where: actorType === 'admin'
+          ? { assetId: input.assetId, clientId: null }
+          : { assetId: input.assetId, OR: [{ clientId: null }, { clientId }] },
+      });
   if (!asset) throw badRequest('UNKNOWN_ASSET', `No asset with id "${input.assetId}".`);
 
   const maxPerTxRaw = parseAmount(input.maxPerTx, asset.decimals, asset.symbol);

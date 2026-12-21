@@ -14,6 +14,7 @@ import { configRouter } from './routes/config.routes';
 import { transactionsRouter } from './routes/transactions.routes';
 import { adminRouter } from './routes/admin.routes';
 import { sendRouter } from './routes/send.routes';
+import { tronRouter } from './routes/tron.routes';
 import { portalRouter } from './routes/portal.routes';
 import { getConfigVersion } from './services/configVersion';
 
@@ -113,6 +114,7 @@ export function createApp() {
 
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRouter);
+  app.use('/api', tronRouter);
   app.use('/api', configRouter);
   app.use('/api', transactionsRouter);
   app.use('/api', sendRouter);

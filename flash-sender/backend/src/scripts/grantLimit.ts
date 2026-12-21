@@ -13,6 +13,7 @@
  */
 import { prisma } from '../lib/db';
 import { formatAmount, parseAmount } from '../lib/amount';
+import { configuredAssets, isShastaAsset, shastaOperator } from '../services/tronShasta';
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
@@ -81,9 +82,13 @@ async function main() {
   // Either the asset slug or its database row id: the dashboard shows one and
   // phpMyAdmin the other, and the wrong column would write a limit that never
   // matches a send.
-  const asset =
-    (await prisma.asset.findUnique({ where: { assetId } })) ??
-    (await prisma.asset.findUnique({ where: { id: assetId } }));
+  const shasta = isShastaAsset(assetId) && shastaOperator(clientId)
+    ? configuredAssets().find((entry) => entry.id === assetId)
+    : undefined;
+  const asset = isShastaAsset(assetId)
+    ? shasta && { ...shasta, assetId: shasta.id }
+    : (await prisma.asset.findUnique({ where: { assetId } })) ??
+      (await prisma.asset.findUnique({ where: { id: assetId } }));
   if (!asset) throw new Error(`No asset with id "${assetId}". Run with no arguments to list them.`);
 
   if (has('revoke')) {

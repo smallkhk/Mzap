@@ -347,3 +347,38 @@ model AuditLog {
   @@index([action])
   @@map("audit_logs")
 }
+
+/// Separate Shasta ledger. Legacy clients cannot create or mutate these rows.
+model TronTransfer {
+  clientRef    String    @id @db.VarChar(36)
+  clientId     String
+  networkKey   String    @db.VarChar(32)
+  assetId      String
+  symbol       String
+  decimals     Int
+  contract     String?   @db.VarChar(34)
+  sender       String    @db.VarChar(34)
+  recipient    String    @db.VarChar(34)
+  amountRaw    String
+  feeCapRaw    String
+  status       String    @db.VarChar(20)
+  txId         String?   @db.VarChar(64)
+  feeRaw       String?
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  claimedAt    DateTime?
+  confirmedAt  DateTime?
+
+  @@unique([networkKey, txId])
+  @@index([clientId, claimedAt])
+  @@index([status, expiresAt])
+  @@map("tron_transfers")
+}
+
+/// Database-wide reservation lock for the single isolated Shasta wallet.
+model TronSendGate {
+  networkKey String @id @db.VarChar(32)
+  revision   Int    @default(0)
+
+  @@map("tron_send_gates")
+}

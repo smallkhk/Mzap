@@ -1,0 +1,58 @@
+name: Nora native iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/nora-ios-native]
+    paths: [flash-sender/ios-native/**, .github/workflows/build-ios-native.yml]
+  pull_request:
+    paths: [flash-sender/ios-native/**, .github/workflows/build-ios-native.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: flash-sender/ios-native
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 16.4
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+      - name: Archive and package unsigned device IPA
+        run: |
+          xcodebuild archive -project Nora.xcodeproj -scheme Nora -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Nora.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          app="$RUNNER_TEMP/Nora.xcarchive/Products/Applications/Nora.app"
+          test -f "$app/Nora"
+          mkdir -p "$RUNNER_TEMP/nora-ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/nora-ipa/Payload/Nora.app"
+          cd "$RUNNER_TEMP/nora-ipa"
+          zip -qry "$RUNNER_TEMP/Nora-unsigned-not-installable.ipa" Payload
+          unzip -tq "$RUNNER_TEMP/Nora-unsigned-not-installable.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nora-unsigned-IPA-not-installable
+          path: ${{ runner.temp }}/Nora-unsigned-not-installable.ipa
+          if-no-files-found: error
+      - name: Run unit and UI tests
+        run: |
+          xcodebuild test -project Nora.xcodeproj -scheme Nora -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Nora.xcresult" CODE_SIGNING_ALLOWED=NO
+      - name: Export screenshot attachments
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/Nora.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Nora.xcresult" --output-path "$RUNNER_TEMP/nora-screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nora-native-QA
+          path: |
+            ${{ runner.temp }}/Nora.xcresult
+            ${{ runner.temp }}/nora-screenshots
+            flash-sender/ios-native/Design/icon-grid.png
