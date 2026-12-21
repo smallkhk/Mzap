@@ -21,7 +21,7 @@ struct SendView: View {
                         Label("Server-held wallet", systemImage: "wallet.bifold")
                             .foregroundStyle(NoraColor.muted)
                         Spacer()
-                        EnvironmentBadge(text: model.selected?.network.environment ?? "TESTNET")
+                        EnvironmentBadge(text: model.selected?.network.environment ?? "BACKEND")
                     }.font(.subheadline)
                     assetCard
                     recipientCard
@@ -290,6 +290,7 @@ struct ReviewView: View {
     let quote: Quote
     @ObservedObject var model: SendModel
     let openHistory: () -> Void
+    @State private var mainnetAcknowledged = false
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize = 38
 
@@ -328,6 +329,9 @@ struct ReviewView: View {
                         }
                     }.noraCard()
                     if let notice = model.notice { Text(notice).font(.footnote).foregroundStyle(NoraColor.muted) }
+                    if !quote.network.isTestnet {
+                        Toggle("I understand this transfers real assets on Mainnet", isOn: $mainnetAcknowledged)
+                    }
                     ForEach(quote.warnings.indices, id: \.self) { Text(quote.warnings[$0]).font(.footnote) }
                 }.frame(maxWidth: 560).padding(20).frame(maxWidth: .infinity)
             }
@@ -347,7 +351,7 @@ struct ReviewView: View {
                             openHistory()
                         }
                     }
-                }.buttonStyle(NoraButton()).disabled(model.busy)
+                }.buttonStyle(NoraButton()).disabled(model.busy || (!quote.network.isTestnet && !mainnetAcknowledged))
                     .accessibilityIdentifier("confirm")
                     .frame(maxWidth: 560).padding(.horizontal, 20).padding(.vertical, 8)
                     .frame(maxWidth: .infinity).background(NoraColor.canvas)

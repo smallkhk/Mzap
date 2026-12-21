@@ -2,14 +2,14 @@ import SwiftUI
 import UIKit
 
 enum NoraColor {
-    static let canvas = adaptive(0x0B1020, 0xF4F6FC)
-    static let surface = adaptive(0x151D30, 0xFFFFFF)
-    static let text = adaptive(0xF5F7FF, 0x141B2C)
-    static let muted = adaptive(0xA8B4CD, 0x526079)
-    static let border = adaptive(0x2B3750, 0xDCE2EF)
-    static let action = adaptive(0xA4B5FF, 0x304DC8)
-    static let actionText = adaptive(0x0B1020, 0xFFFFFF)
-    static let tron = adaptive(0xFF9C9C, 0xB51F35)
+    static let canvas = adaptive(0x141914, 0xF6F3EB)
+    static let surface = adaptive(0x202620, 0xFFFFFF)
+    static let text = adaptive(0xF5F7FF, 0x222720)
+    static let muted = adaptive(0xC1C9BB, 0x575D53)
+    static let border = adaptive(0x414A40, 0xDDDCD2)
+    static let action = adaptive(0xC7D6A6, 0x283E30)
+    static let actionText = adaptive(0x141914, 0xFFFFFF)
+    static let tron = adaptive(0xFF9C9C, 0x9F3829)
 
     private static func adaptive(_ dark: UInt32, _ light: UInt32) -> Color {
         Color(uiColor: UIColor { traits in

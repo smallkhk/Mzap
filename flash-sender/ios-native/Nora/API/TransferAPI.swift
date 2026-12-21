@@ -43,7 +43,7 @@ enum TransferError: LocalizedError {
         case .dailyLimit: "Reduce the amount or wait for the daily limit to reset at 00:00 UTC."
         case .inactiveRecipient: "Use an activated Shasta recipient account."
         case .connection: "Check your connection and try again."
-        case .unavailable: "This server has no compatible testnet transfer capability."
+        case .unavailable: "This server has no compatible wallet transfer capability."
         case .authorization: "Check the installation credential and spending permissions."
         case .rateLimit: "The server is busy. Wait a moment and try again."
         case .quoteChanged: "The quote changed or expired. Review a new quote."
@@ -69,7 +69,7 @@ struct Endpoint: Codable {
     }
 }
 
-private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -93,7 +93,7 @@ struct HTTPTransferAPI: TransferAPI {
     }
 
     private func request<T: Decodable>(_ path: String, query: [URLQueryItem] = [],
-                                        body: [String: String]? = nil, native: Bool = true) async throws -> T {
+                                        body: [String: String]? = nil) async throws -> T {
         guard var parts = URLComponents(url: endpoint.origin, resolvingAgainstBaseURL: false) else {
             throw TransferError.connection
         }
@@ -102,7 +102,6 @@ struct HTTPTransferAPI: TransferAPI {
         guard let url = parts.url else { throw TransferError.connection }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue(key, forHTTPHeaderField: "X-API-Key")
-        if native { request.setValue("2", forHTTPHeaderField: "X-Nora-Contract") }
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -149,7 +148,7 @@ struct HTTPTransferAPI: TransferAPI {
         try await request("wallet", query: [.init(name: "assetId", value: assetID)])
     }
     func readiness(assetID: String, recipient: String, amount: String) async throws -> FeeReadiness {
-        try await request("send/readiness", body: ["assetId": assetID, "recipient": recipient, "amount": amount])
+        throw TransferError.unavailable
     }
     func prepare(assetID: String, recipient: String, amount: String) async throws -> Quote {
         try await request("send/prepare", body: ["assetId": assetID, "recipient": recipient, "amount": amount])
@@ -159,12 +158,14 @@ struct HTTPTransferAPI: TransferAPI {
     }
     func status(_ reference: String) async throws -> Record {
         guard UUID(uuidString: reference) != nil else { throw TransferError.ambiguous }
-        let response: Lookup = try await request("transactions/" + reference)
-        return response.transaction
+        guard let record = try await history().first(where: { $0.clientRef == reference }) else {
+            throw TransferError.ambiguous
+        }
+        let result: Lookup = try await request("transactions/" + record.id)
+        return result.transaction
     }
     func history() async throws -> [Record] {
         let result: Ledger = try await request("transactions", query: [.init(name: "limit", value: "100")])
-        let legacy: Ledger? = try? await request("transactions", query: [.init(name: "limit", value: "100")], native: false)
-        return (result.transactions + (legacy?.transactions ?? [])).sorted { $0.submittedAt > $1.submittedAt }
+        return result.transactions.sorted { $0.submittedAt > $1.submittedAt }
     }
 }

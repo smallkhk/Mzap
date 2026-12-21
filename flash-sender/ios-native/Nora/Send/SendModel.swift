@@ -107,13 +107,13 @@ final class SendModel: ObservableObject {
     }
 
     private func apply(_ catalog: Catalog) {
-        compatible = connected && catalog.signingMode == "custodial" && catalog.safeConfirmation == true
+        compatible = connected && catalog.signingMode == "custodial" && (!fixture || catalog.safeConfirmation == true)
         var seen = Set<String>()
-        assets = catalog.assets.filter { $0.network.isTestnet && $0.valid && seen.insert($0.identity).inserted }
+        assets = catalog.assets.filter { (fixture || !$0.network.isTron) && $0.valid && seen.insert($0.identity).inserted }
         if let selected, selected == assets.first(where: { $0.identity == selected.identity }) { return }
         let remembered = fixture ? nil : Store.load(String.self, scoped("selection"))
         selected = assets.first(where: { $0.identity == remembered })
-            ?? assets.first(where: { $0.network.isTron })
+            ?? (fixture ? assets.first(where: { $0.network.isTron }) : nil)
         #if DEBUG
         if fixture, ProcessInfo.processInfo.arguments.contains("--nora-populated"), recipient.isEmpty {
             recipient = FixtureAPI.recipient
@@ -244,7 +244,10 @@ final class SendModel: ObservableObject {
         do {
             let fresh = try await api.wallet(asset.id)
             guard let source = fresh.address, fresh.custodial, fresh.limit != nil else { throw TransferError.limits }
-            let proposed = try await api.prepare(assetID: asset.id, recipient: draftRecipient, amount: draftAmount)
+            var proposed = try await api.prepare(assetID: asset.id, recipient: draftRecipient, amount: draftAmount)
+            if !asset.network.isTron, proposed.expiresAt == nil {
+                proposed.expiresAt = Date().addingTimeInterval(45)
+            }
             guard selected == asset, trimmedRecipient == draftRecipient, amount == draftAmount else { return }
             guard proposed.binds(asset, sender: source, recipient: draftRecipient, raw: raw),
                   let expiry = proposed.expiresAt, expiry > Date() else { throw TransferError.quoteChanged }
@@ -254,7 +257,7 @@ final class SendModel: ObservableObject {
     }
 
     func send(_ approved: Quote) async {
-        guard !busy, unresolved == nil, compatible, quote?.id == approved.id, approved.network.isTestnet,
+        guard !busy, unresolved == nil, compatible, quote?.id == approved.id, (approved.network.isTestnet || !approved.network.isTron),
               let api, let expiry = approved.expiresAt, expiry > Date() else {
             notice = TransferError.quoteChanged.localizedDescription
             return
@@ -265,7 +268,7 @@ final class SendModel: ObservableObject {
             let context = LAContext()
             guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil),
                   (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
-                      localizedReason: "Confirm the reviewed testnet transfer")) == true else { return }
+                      localizedReason: "Confirm the reviewed backend transfer")) == true else { return }
         }
         guard quote?.id == approved.id, expiry > Date() else {
             notice = TransferError.quoteChanged.localizedDescription

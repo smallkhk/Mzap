@@ -20,6 +20,11 @@
 		00000000000000000000001D = { isa = PBXBuildFile; fileRef = 00000000000000000000001C; };
 		000000000000000000000028 = { isa = PBXBuildFile; fileRef = 000000000000000000000027; };
 		000000000000000000000034 = { isa = PBXBuildFile; fileRef = 000000000000000000000033; };
+		AAB000000000000000000000 = { isa = PBXBuildFile; fileRef = AAA000000000000000000000; };
+		AAB000000000000000000001 = { isa = PBXBuildFile; fileRef = AAA000000000000000000001; };
+		AAB000000000000000000002 = { isa = PBXBuildFile; fileRef = AAA000000000000000000002; };
+        AAE000000000000000000000 = { isa = PBXBuildFile; productRef = AAD000000000000000000000; };
+        AAE000000000000000000001 = { isa = PBXBuildFile; productRef = AAD000000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,16 +51,19 @@
 		000000000000000000000027 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransferTests.swift"; sourceTree = "<group>"; };
 		000000000000000000000032 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NoraUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000033 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NoraScreenshots.swift"; sourceTree = "<group>"; };
+		AAA000000000000000000000 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TRON/TronWallet.swift"; sourceTree = "<group>"; };
+		AAA000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TRON/TronNode.swift"; sourceTree = "<group>"; };
+		AAA000000000000000000002 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TRON/TronDesk.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		000000000000000000000021 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000021 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AAE000000000000000000000, AAE000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 		00000000000000000000002D = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000039 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		00000000000000000000001F = { isa = PBXGroup; children = (000000000000000000000006, 000000000000000000000008, 00000000000000000000000A, 00000000000000000000000C, 00000000000000000000000E, 000000000000000000000010, 000000000000000000000012, 000000000000000000000014, 000000000000000000000016, 000000000000000000000018, 00000000000000000000001A, 00000000000000000000001C, 00000000000000000000001E,); path = Nora; sourceTree = "<group>"; };
+		00000000000000000000001F = { isa = PBXGroup; children = (000000000000000000000006, 000000000000000000000008, 00000000000000000000000A, 00000000000000000000000C, 00000000000000000000000E, 000000000000000000000010, 000000000000000000000012, 000000000000000000000014, 000000000000000000000016, 000000000000000000000018, 00000000000000000000001A, 00000000000000000000001C, AAA000000000000000000000, AAA000000000000000000001, AAA000000000000000000002, 00000000000000000000001E,); path = Nora; sourceTree = "<group>"; };
 		000000000000000000000029 = { isa = PBXGroup; children = (000000000000000000000027,); path = NoraTests; sourceTree = "<group>"; };
 		000000000000000000000035 = { isa = PBXGroup; children = (000000000000000000000033,); path = NoraUITests; sourceTree = "<group>"; };
 		00000000000000000000003E = { isa = PBXGroup; children = (000000000000000000000005, 000000000000000000000026, 000000000000000000000032,); name = Products; sourceTree = "<group>"; };
@@ -63,14 +71,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		000000000000000000000002 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000025; buildPhases = (000000000000000000000020, 000000000000000000000021, 000000000000000000000022,); buildRules = (); dependencies = (); name = Nora; productName = Nora; productReference = 000000000000000000000005; productType = "com.apple.product-type.application"; };
+		000000000000000000000002 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000025; buildPhases = (000000000000000000000020, 000000000000000000000021, 000000000000000000000022,); buildRules = (); dependencies = (); packageProductDependencies = (AAD000000000000000000000, AAD000000000000000000001,); name = Nora; productName = Nora; productReference = 000000000000000000000005; productType = "com.apple.product-type.application"; };
 		000000000000000000000003 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000031; buildPhases = (00000000000000000000002C, 00000000000000000000002D, 00000000000000000000002E,); buildRules = (); dependencies = (00000000000000000000002B,); name = NoraTests; productName = NoraTests; productReference = 000000000000000000000026; productType = "com.apple.product-type.bundle.unit-test"; };
 		000000000000000000000004 = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000003D; buildPhases = (000000000000000000000038, 000000000000000000000039, 00000000000000000000003A,); buildRules = (); dependencies = (000000000000000000000037,); name = NoraUITests; productName = NoraUITests; productReference = 000000000000000000000032; productType = "com.apple.product-type.bundle.ui-testing"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		000000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 1640; TargetAttributes = { 000000000000000000000004 = { TestTargetID = 000000000000000000000002; }; }; }; buildConfigurationList = 000000000000000000000042; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = 00000000000000000000003F; productRefGroup = 00000000000000000000003E; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000002, 000000000000000000000003, 000000000000000000000004,); };
+		000000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 1640; TargetAttributes = { 000000000000000000000004 = { TestTargetID = 000000000000000000000002; }; }; }; buildConfigurationList = 000000000000000000000042; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = 00000000000000000000003F; productRefGroup = 00000000000000000000003E; projectDirPath = ""; projectRoot = ""; packageReferences = (AAC000000000000000000000,); targets = (000000000000000000000002, 000000000000000000000003, 000000000000000000000004,); };
 /* End PBXProject section */
+
+/* Begin XCLocalSwiftPackageReference section */
+        AAC000000000000000000000 = { isa = XCLocalSwiftPackageReference; relativePath = Dependencies/WalletCore; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+        AAD000000000000000000000 = { isa = XCSwiftPackageProductDependency; package = AAC000000000000000000000; productName = WalletCore; };
+        AAD000000000000000000001 = { isa = XCSwiftPackageProductDependency; package = AAC000000000000000000000; productName = SwiftProtobuf; };
+/* End XCSwiftPackageProductDependency section */
+
 
 /* Begin PBXResourcesBuildPhase section */
 		000000000000000000000022 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000001D,); runOnlyForDeploymentPostprocessing = 0; };
@@ -79,7 +97,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		000000000000000000000020 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000007, 000000000000000000000009, 00000000000000000000000B, 00000000000000000000000D, 00000000000000000000000F, 000000000000000000000011, 000000000000000000000013, 000000000000000000000015, 000000000000000000000017, 000000000000000000000019, 00000000000000000000001B,); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000020 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000007, 000000000000000000000009, 00000000000000000000000B, 00000000000000000000000D, 00000000000000000000000F, 000000000000000000000011, 000000000000000000000013, 000000000000000000000015, 000000000000000000000017, 000000000000000000000019, AAB000000000000000000000, AAB000000000000000000001, AAB000000000000000000002, 00000000000000000000001B,); runOnlyForDeploymentPostprocessing = 0; };
 		00000000000000000000002C = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000028,); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000038 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000034,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */

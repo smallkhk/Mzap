@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { ApiClient, TxStatus } from '@prisma/client';
+import { config } from '../config';
 import { prisma } from '../lib/db';
 import { logger } from '../lib/logger';
 import { AppError, badRequest, forbidden } from '../lib/errors';
@@ -29,6 +30,13 @@ import { recordAudit } from './audit';
 interface StoredQuote {
   clientId: string;
   assetId: string;
+  from: string;
+  networkKey: string;
+  chainId: number;
+  isTestnet: boolean;
+  contract: string | null;
+  decimals: number;
+  isNative: boolean;
   to: string;
   amountRaw: bigint;
   gasLimit: bigint;
@@ -146,7 +154,7 @@ export async function prepare(client: ApiClient, input: PrepareInput) {
   if (!asset || !asset.enabled) {
     throw badRequest('UNKNOWN_ASSET', `"${input.assetId}" is not an available asset.`);
   }
-  if (!asset.network.enabled) {
+  if (!asset.network.enabled || (config.TESTNET_ONLY && !asset.network.isTestnet)) {
     throw badRequest('NETWORK_DISABLED', `${asset.network.name} is currently disabled.`);
   }
 
@@ -214,21 +222,30 @@ export async function prepare(client: ApiClient, input: PrepareInput) {
 
   const clientRef = crypto.randomUUID();
 
+  const createdAt = Date.now();
   quotes.set(clientRef, {
     clientId: client.id,
     assetId: asset.assetId,
+    from,
+    networkKey: asset.network.key,
+    chainId: asset.network.chainId,
+    isTestnet: asset.network.isTestnet,
+    contract: asset.contractAddress,
+    decimals: asset.decimals,
+    isNative: asset.isNative,
     to,
     amountRaw,
     gasLimit: fee.gasLimit,
     maxFeePerGas: fee.maxFeePerGas,
     maxPriorityFeePerGas: fee.maxPriorityFeePerGas,
     gasPrice: fee.gasPrice,
-    createdAt: Date.now(),
+    createdAt,
   });
   reapQuotes();
 
   return {
     clientRef,
+    expiresAt: new Date(createdAt + QUOTE_TTL_MS),
     assetId: asset.assetId,
     symbol: asset.symbol,
     decimals: asset.decimals,
@@ -286,7 +303,7 @@ function withChainLock<T>(chainId: number, fn: () => Promise<T>): Promise<T> {
 export async function confirm(client: ApiClient, clientRef: string) {
   const quote = quotes.get(clientRef);
 
-  if (!quote || quote.clientId !== client.id) {
+  if (!quote || quote.clientId !== client.id || Date.now() >= quote.createdAt + QUOTE_TTL_MS) {
     throw badRequest(
       'QUOTE_EXPIRED',
       'This transaction summary has expired or is not yours. Prepare the transfer again so the ' +
@@ -302,6 +319,13 @@ export async function confirm(client: ApiClient, clientRef: string) {
   });
 
   const from = wallet.address();
+  if (!asset.enabled || !asset.network.enabled || (config.TESTNET_ONLY && !asset.network.isTestnet) ||
+      (asset.clientId !== null && asset.clientId !== client.id) ||
+      from !== quote.from || asset.network.key !== quote.networkKey || asset.network.chainId !== quote.chainId ||
+      asset.network.isTestnet !== quote.isTestnet || asset.contractAddress !== quote.contract ||
+      asset.decimals !== quote.decimals || asset.isNative !== quote.isNative) {
+    throw badRequest('CONFIG_DRIFT', 'The transfer configuration changed. Review a new quote.');
+  }
 
   const record = await prisma.transactionRecord.create({
     data: {

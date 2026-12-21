@@ -57,7 +57,7 @@ struct SettingsView: View {
             Form {
                 Section("Connection") {
                     LabeledContent("Backend", value: model.connected ? "Connected" : "Disconnected")
-                    LabeledContent("Transfers", value: model.compatible ? "Testnet enabled" : "Unavailable")
+                    LabeledContent("Transfers", value: model.compatible ? "Backend wallet available" : "Unavailable")
                     if let origin = model.endpoint?.origin.host {
                         LabeledContent("Host", value: origin)
                     }

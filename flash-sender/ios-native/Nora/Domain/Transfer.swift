@@ -105,7 +105,7 @@ struct Quote: Codable, Identifiable {
     let estimatedFeeDisplay: String
     let nativeSymbol: String
     let warnings: [String]
-    let expiresAt: Date?
+    var expiresAt: Date?
     let feeCapDisplay: String?
     var contractFeeCapDisplay: String? = nil
     let energy: String?

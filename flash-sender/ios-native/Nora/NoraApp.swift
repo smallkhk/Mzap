@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct NoraApp: App {
     @StateObject private var model = SendModel()
-    @AppStorage("nora.appearance") private var appearance = "dark"
+    @AppStorage("nora.standalone.appearance") private var appearance = "light"
     @AppStorage("nora.welcomed") private var welcomed = false
     @Environment(\.scenePhase) private var scene
     @State private var tab = 0
@@ -36,8 +36,15 @@ struct NoraApp: App {
                             EnvironmentBadge(text: "FIXTURE · NO FUNDS").padding(.vertical, 4)
                         }
                         TabView(selection: $tab) {
-                            SendView(model: model) { tab = 1 }.tag(0)
-                                .tabItem { Label("Send", systemImage: "arrow.up.right") }
+                            if model.fixture {
+                                SendView(model: model) { tab = 1 }.tag(0)
+                                    .tabItem { Label("Send", systemImage: "arrow.up.right") }
+                            } else {
+                                TronDesk().tag(0)
+                                    .tabItem { Label("TRON", systemImage: "triangle") }
+                                SendView(model: model) { tab = 1 }.tag(3)
+                                    .tabItem { Label("Backend", systemImage: "arrow.up.right") }
+                            }
                             HistoryView(model: model) { tab = 0 }.tag(1)
                                 .tabItem { Label("History", systemImage: "clock") }
                             SettingsView(model: model, appearance: $appearance).tag(2)
