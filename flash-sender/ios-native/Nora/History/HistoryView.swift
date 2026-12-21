@@ -32,6 +32,7 @@ struct HistoryView: View {
                                     Text(networkLabel(record)).font(.caption).foregroundStyle(NoraColor.muted)
                                 }.padding(.vertical, 4)
                             }
+                            .accessibilityIdentifier("history-" + record.status)
                         }
                     }
                 }

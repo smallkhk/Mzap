@@ -115,6 +115,8 @@ struct SendView: View {
             }.noraCard()
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(model.selected.map { "\($0.name), \($0.symbol), \($0.network.name), \($0.kind)" } ?? "Choose asset")
+        .accessibilityValue(model.wallet?.asset.map { "\($0.formatted) \($0.symbol)" } ?? "Balance unavailable")
         .accessibilityIdentifier("asset-picker")
     }
 
@@ -182,6 +184,22 @@ struct SendView: View {
 
     private var scannerSheet: some View {
         NavigationStack {
+            #if DEBUG
+            if model.fixture {
+                Button("Use fixture QR address") {
+                    scanner = false
+                    fillAddress(FixtureAPI.recipient)
+                }.frame(minHeight: 44)
+            } else {
+                camera
+            }
+            #else
+            camera
+            #endif
+        }
+    }
+
+    private var camera: some View {
             Scanner { text in
                 scanner = false
                 fillAddress(text)
@@ -192,7 +210,6 @@ struct SendView: View {
             .navigationTitle("Scan recipient")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanner = false } } }
-        }
     }
 
     private var amountCard: some View {
@@ -203,6 +220,10 @@ struct SendView: View {
                     .font(.title2.monospacedDigit()).keyboardType(.decimalPad)
                     .frame(minHeight: 44).accessibilityLabel("Amount").accessibilityIdentifier("amount")
                 Text(model.selected?.symbol ?? "").font(.subheadline.weight(.semibold))
+                if let max = model.tokenMax {
+                    Button("Max") { model.amount = max }
+                        .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+                }
             }
             if let asset = model.selected, !model.amount.isEmpty,
                ExactAmount.baseUnits(model.amount, decimals: asset.decimals) == nil {

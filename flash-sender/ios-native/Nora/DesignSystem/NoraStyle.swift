@@ -23,8 +23,8 @@ enum NoraColor {
 
 struct NoraPulse: Shape {
     func path(in rect: CGRect) -> Path {
-        let points: [(CGFloat, CGFloat)] = [(0.12, 0.78), (0.12, 0.29), (0.37, 0.54),
-                                            (0.47, 0.37), (0.58, 0.73), (0.84, 0.23), (0.84, 0.78)]
+        let points: [(CGFloat, CGFloat)] = [(0.18, 0.78), (0.18, 0.23), (0.37, 0.41), (0.46, 0.34),
+                                            (0.55, 0.63), (0.63, 0.55), (0.80, 0.78), (0.80, 0.23)]
         var path = Path()
         path.addLines(points.map { CGPoint(x: rect.minX + $0.0 * rect.width, y: rect.minY + $0.1 * rect.height) })
         return path

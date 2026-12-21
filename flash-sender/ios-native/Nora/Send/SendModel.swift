@@ -183,6 +183,21 @@ final class SendModel: ObservableObject {
         if endpoint != nil { Store.save(recipients, scoped("recipients")) }
     }
 
+    var tokenMax: String? {
+        guard compatible, let selected, !selected.isNative, selected.canSend != false,
+              let wallet, let readiness, let native = wallet.native,
+              let bound = ExactAmount.baseUnits(readiness.feeCapDisplay, decimals: native.decimals),
+              ExactAmount.fits(bound, within: native.raw),
+              let token = wallet.asset?.formatted, let limit = wallet.limit else { return nil }
+        let caps = [token, limit.maxPerTx, limit.maxPerDay].compactMap {
+            ExactAmount.baseUnits($0, decimals: selected.decimals)
+        }
+        guard caps.count == 3, let smallest = caps.min(by: {
+            $0.count == $1.count ? $0 < $1 : $0.count < $1.count
+        }) else { return nil }
+        return ExactAmount.display(smallest, decimals: selected.decimals)
+    }
+
     var canReview: Bool { eligibleDraft && readinessIssue == nil }
 
     private var eligibleDraft: Bool {

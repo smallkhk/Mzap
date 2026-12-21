@@ -13,6 +13,7 @@ actor FixtureAPI: TransferAPI {
                            contractAddress: nil, decimals: 6, isNative: true, enabled: true)
     static let eth = Asset(id: "eth-sepolia", name: "Sepolia Ether", symbol: "ETH", network: evm,
                            contractAddress: nil, decimals: 18, isNative: true, enabled: true)
+    private let endsInFailure = ProcessInfo.processInfo.arguments.contains("--nora-fixture-failed")
     private var prepared: Quote?
     private var attempts: [Record] = []
     private var reads = 0
@@ -66,7 +67,7 @@ actor FixtureAPI: TransferAPI {
         reads += 1
         if reads >= 3, let quote = prepared,
            let index = attempts.firstIndex(where: { $0.clientRef == quote.clientRef }) {
-            attempts[index] = record(quote, status: "CONFIRMED")
+            attempts[index] = record(quote, status: endsInFailure ? "FAILED" : "CONFIRMED")
         }
         return Array(attempts.reversed())
     }
@@ -75,7 +76,7 @@ actor FixtureAPI: TransferAPI {
                chainId: quote.network.chainId, network: quote.network, status: status, assetId: quote.assetId,
                symbol: quote.symbol, contractAddress: quote.contractAddress, fromAddress: quote.from,
                toAddress: quote.to, amountDisplay: quote.amountDisplay,
-               feeRaw: status == "CONFIRMED" ? "2140000" : nil, submittedAt: Date(),
+               feeRaw: status == "PENDING" ? nil : "2140000", submittedAt: Date(),
                confirmedAt: status == "CONFIRMED" ? Date() : nil, explorerUrl: nil, chainVerified: status == "CONFIRMED")
     }
 }
