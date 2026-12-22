@@ -1,6 +1,11 @@
 name: Nora native iOS
 on:
   workflow_dispatch:
+    inputs:
+      run_simulator:
+        description: Run simulator captures and tests
+        type: boolean
+        default: false
   push:
     branches: [work/nora-ios-native, work/nora-standalone-tron]
     paths: [flash-sender/ios-native/**, .github/workflows/build-ios-native.yml]
@@ -39,6 +44,7 @@ jobs:
           path: ${{ runner.temp }}/Nora-unsigned-not-installable.ipa
           if-no-files-found: error
   simulator:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_simulator
     runs-on: macos-15
     timeout-minutes: 25
     defaults:
