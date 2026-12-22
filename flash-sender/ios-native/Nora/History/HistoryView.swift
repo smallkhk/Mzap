@@ -19,13 +19,13 @@ struct HistoryView: View {
                                 AddressDetail(title: "Recipient", value: entry.recipient)
                                 AddressDetail(title: "Transaction ID", value: entry.id)
                                 if let fee = entry.fee, let display = ExactAmount.display(String(fee), decimals: 6) {
-                                    Text("Fee · \(display) TRX").font(.footnote)
+                                    Text("Actual network fee · \(display) TRX").font(.footnote)
                                 }
                                 if let url = URL(string: "https://tronscan.org/#/transaction/" + entry.id) {
                                     Link("Open in TRONSCAN", destination: url).frame(minHeight: 44)
                                 }
                                 if entry.state.outstanding {
-                                    Button("Check status") { Task { await tron.check() } }.disabled(tron.busy)
+                                    Button("Check status") { Task { await tron.check(id: entry.id) } }.disabled(tron.checkingStatus)
                                     if let issue = tron.issue { Text(issue).font(.footnote) }
                                 }
                             } label: {

@@ -198,8 +198,9 @@ struct EmberConfirmTrack: View {
                 ZStack {
                     Chamfer().fill(Color(noraHex: 0x262221))
                         .overlay { Chamfer().strokeBorder(Color(noraHex: 0xA86936)) }
-                    Image(systemName: "chevron.forward.3").font(.title2.weight(.semibold))
-                        .foregroundStyle(Color(noraHex: 0xFFD5B0))
+                    HStack(spacing: -1) {
+                        ForEach(0..<3) { _ in Image(systemName: "chevron.forward").font(.subheadline.weight(.bold)) }
+                    }.foregroundStyle(Color(noraHex: 0xFFD5B0))
                 }
                 .frame(width: 84, height: 53).padding(.leading, 7)
                 .offset(x: min(span, max(0, travel)))

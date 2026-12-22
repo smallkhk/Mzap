@@ -13,6 +13,7 @@ final class DeviceTronModel: ObservableObject {
     @Published var quote: DeviceTronQuote?
     @Published var issue: String?
     @Published private(set) var busy = false
+    @Published private(set) var checkingStatus = false
     private let service = TronNode()
     private(set) var fixture = false
     private var ledgerIssue = false
@@ -48,8 +49,9 @@ final class DeviceTronModel: ObservableObject {
     }
 
     var pending: DeviceTronAttempt? { attempts.first { $0.sender == address && $0.state.outstanding } }
+    var unacknowledged: DeviceTronAttempt? { attempts.first { $0.sender == address && $0.state.blocksNewSend } }
     var validDraft: Bool { address != nil && rawAmount != nil && (try? TronNode.addressBytes(trimmedRecipient)) != nil }
-    var canReview: Bool { validDraft && !busy && pending == nil && !ledgerIssue }
+    var canReview: Bool { validDraft && !busy && unacknowledged == nil && !ledgerIssue }
     private var trimmedRecipient: String { recipient.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var rawAmount: UInt64? {
         ExactAmount.baseUnits(amount, decimals: asset.decimals).flatMap(UInt64.init)
@@ -108,7 +110,7 @@ final class DeviceTronModel: ObservableObject {
 
     func useMaximum() async {
         guard let available = balance, let maximum = ExactAmount.baseUnits(available, decimals: asset.decimals).flatMap(UInt64.init),
-              let address, !busy, pending == nil else { return }
+              let address, !busy, unacknowledged == nil else { return }
         if fixture {
             amount = asset.contract == nil ? "184.17" : available
             return
@@ -152,7 +154,7 @@ final class DeviceTronModel: ObservableObject {
     }
 
     func send(_ approved: DeviceTronQuote) async {
-        guard !fixture, quote?.id == approved.id, !busy, pending == nil, !ledgerIssue, address == approved.sender else { return }
+        guard !fixture, quote?.id == approved.id, !busy, unacknowledged == nil, !ledgerIssue, address == approved.sender else { return }
         busy = true
         issue = nil
         defer { busy = false }
@@ -171,7 +173,14 @@ final class DeviceTronModel: ObservableObject {
                 changed[0].state = .pending
                 try persist(changed)
             } catch {
-                issue = "Submission needs verification. Check the original transaction in History."
+                if let rejected = error as? LocalTronError, case .rejected = rejected {
+                    var changed = attempts
+                    changed[0].state = .failed
+                    try persist(changed)
+                    issue = rejected.localizedDescription
+                } else {
+                    issue = "Submission needs verification. Check the original transaction in History."
+                }
             }
         } catch {
             quote = nil
@@ -179,10 +188,12 @@ final class DeviceTronModel: ObservableObject {
         }
     }
 
-    func check() async {
-        guard !fixture, !busy, let pending else { return }
-        busy = true
-        defer { busy = false }
+    func check(id: String? = nil) async {
+        let candidate = id.flatMap { id in attempts.first { $0.id == id && $0.sender == address && $0.state.outstanding } }
+            ?? unacknowledged ?? pending
+        guard !fixture, !checkingStatus, let pending = candidate else { return }
+        checkingStatus = true
+        defer { checkingStatus = false }
         do {
             let updated = try await service.reconcile(pending)
             try persist(attempts.map { $0.id == updated.id ? updated : $0 })
@@ -235,6 +246,8 @@ struct TronWalletSettings: View {
     @State private var addToken = false
     @State private var removeWallet = false
     @State private var apiKey = ""
+    @State private var fallbackEndpoint = ""
+    @State private var hasFallback = Store.key(TronNode.fallbackSlot) != nil
     @State private var keyIssue: String?
     @State private var hasAPIKey = Store.key(TronNode.providerKeySlot) != nil
 
@@ -269,7 +282,10 @@ struct TronWalletSettings: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Save API key") {
                         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !key.isEmpty else { return }
+                        guard !key.isEmpty, key.utf8.count <= 256, !key.contains(where: \.isWhitespace) else {
+                            keyIssue = "Enter the API key without spaces."
+                            return
+                        }
                         do {
                             try Store.replaceKey(key, namespace: TronNode.providerKeySlot)
                             apiKey = ""
@@ -282,6 +298,28 @@ struct TronWalletSettings: View {
                         Button("Remove API key", role: .destructive) {
                             Store.removeKey(TronNode.providerKeySlot)
                             hasAPIKey = false
+                        }
+                    }
+                    SecureField(hasFallback ? "Chainstack fallback saved" : "Chainstack Mainnet HTTPS endpoint",
+                                text: $fallbackEndpoint)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Save read fallback") {
+                        let endpoint = fallbackEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard TronNode.chainstackURL(endpoint) != nil else {
+                            keyIssue = "Enter a Chainstack HTTPS endpoint from your dashboard."
+                            return
+                        }
+                        do {
+                            try Store.replaceKey(endpoint, namespace: TronNode.fallbackSlot)
+                            fallbackEndpoint = ""
+                            hasFallback = true
+                            keyIssue = nil
+                        } catch { keyIssue = LocalTronError.keychain.localizedDescription }
+                    }.disabled(fallbackEndpoint.isEmpty)
+                    if hasFallback {
+                        Button("Remove read fallback", role: .destructive) {
+                            Store.removeKey(TronNode.fallbackSlot)
+                            hasFallback = false
                         }
                     }
                     if let keyIssue { Text(keyIssue).font(.footnote) }

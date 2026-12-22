@@ -51,6 +51,16 @@ final class TronMetadataTests: XCTestCase {
         XCTAssertFalse(TronNode.acceptsBroadcast(false, returnedID: "abcd", originalID: "abcd"))
     }
 
+    func testAcknowledgedPendingDoesNotBlockAnotherSend() {
+        XCTAssertTrue(DeviceTronAttempt.State.checking.blocksNewSend)
+        XCTAssertFalse(DeviceTronAttempt.State.pending.blocksNewSend)
+        XCTAssertFalse(DeviceTronAttempt.State.confirmed.blocksNewSend)
+        XCTAssertTrue(DeviceTronAttempt.State.pending.outstanding)
+        XCTAssertNotNil(TronNode.chainstackURL("https://tron-mainnet.core.chainstack.com/example"))
+        XCTAssertNil(TronNode.chainstackURL("https://chainstack.com.example.com/example"))
+        XCTAssertNil(TronNode.chainstackURL("http://tron-mainnet.core.chainstack.com/example"))
+    }
+
     func testStandardAndLegacyMetadata() {
         let head = String(repeating: "0", count: 62) + "20"
         let length = String(repeating: "0", count: 63) + "4"

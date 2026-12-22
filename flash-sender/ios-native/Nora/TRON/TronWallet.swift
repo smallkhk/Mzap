@@ -8,7 +8,7 @@ enum LocalTronError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .rateLimit: "TronGrid is rate limiting requests. Add a TronGrid API key in Settings or try again shortly."
-        case .rejected: "The network rejected this transfer. Check its original transaction ID before trying again."
+        case .rejected: "The network rejected this transfer before accepting it. Review a fresh quote to try again."
         case .activation: "The sending address needs an activated TRON account with TRX for fees."
         case .estimateUnavailable: "The provider could not estimate Energy for this token. No transaction was sent."
         case .executionReverted: "Token simulation reverted or declined the transfer. Check the recipient and token restrictions."
@@ -122,7 +122,13 @@ struct DeviceTronQuote: Identifiable {
     let reserve: UInt64
     var estimatedBurn: UInt64? = nil
     let expires: Date
-    var display: String { ExactAmount.display(String(raw), decimals: asset.decimals) ?? String(raw) }
+    var display: String {
+        let value = ExactAmount.display(String(raw), decimals: asset.decimals) ?? String(raw)
+        guard asset.decimals >= 2 else { return value }
+        let pieces = value.split(separator: ".")
+        if pieces.count == 1 { return value + ".00" }
+        return pieces[1].count == 1 ? value + "0" : value
+    }
 }
 
 struct DeviceTronAttempt: Codable, Identifiable {
@@ -141,5 +147,6 @@ struct DeviceTronAttempt: Codable, Identifiable {
         case failed = "Execution failed"
         case verifying = "Verifying transfer details"
         var outstanding: Bool { self != .confirmed && self != .failed }
+        var blocksNewSend: Bool { self == .checking }
     }
 }

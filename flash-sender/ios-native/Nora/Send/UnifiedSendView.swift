@@ -19,7 +19,11 @@ struct UnifiedSendView: View {
     @FocusState private var amountFocused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize = 58
 
-    private var amount: Binding<String> { usingTron ? $tron.amount : $backend.amount }
+    private var amount: Binding<String> {
+        let draft = usingTron ? $tron.amount : $backend.amount
+        let separator = locale.decimalSeparator ?? "."
+        return Binding(get: { draft.wrappedValue }, set: { draft.wrappedValue = $0.replacingOccurrences(of: separator, with: ".") })
+    }
     private var recipient: Binding<String> { usingTron ? $tron.recipient : $backend.recipient }
     private var symbol: String { usingTron ? tron.asset.label : backend.selected?.symbol ?? "Choose asset" }
     private var network: String {
@@ -32,7 +36,7 @@ struct UnifiedSendView: View {
         return backend.wallet?.asset.map { "Available \($0.formatted) \($0.symbol)" }
     }
     private var busy: Bool { usingTron ? tron.busy : backend.busy }
-    private var unresolved: Bool { usingTron ? tron.pending != nil : backend.unresolved != nil }
+    private var unresolved: Bool { usingTron ? tron.unacknowledged != nil : backend.unresolved != nil }
     private var ready: Bool { usingTron ? tron.canReview : backend.canReview }
     private var notice: String? { usingTron ? tron.issue : backend.notice }
 
@@ -49,6 +53,10 @@ struct UnifiedSendView: View {
                             .background(theme.surface, in: RoundedRectangle(cornerRadius: 22))
                     } else {
                         recipientPanel
+                    }
+                    if usingTron && tron.unacknowledged == nil && tron.pending != nil {
+                        Button("Transfer submitted · View history", systemImage: "clock", action: openHistory)
+                            .font(.footnote.weight(.semibold)).frame(minHeight: 44)
                     }
                     if let notice {
                         Label(notice, systemImage: "exclamationmark.circle")
@@ -78,14 +86,11 @@ struct UnifiedSendView: View {
                     network: "TRON Mainnet",
                     contract: quote.asset.contract, feeLabel: "Fee reserve",
                     fee: "\(ExactAmount.display(String(quote.reserve), decimals: 6) ?? "—") TRX",
-                    total: tronTotal(quote), expected: quote.estimatedBurn.flatMap { ExactAmount.display(String($0), decimals: 6) }.map { $0 + " TRX" }, isTron: true, notes: ["This sends real assets from the wallet on this iPhone."],
+                    total: tronTotal(quote), expected: quote.estimatedBurn.flatMap { ExactAmount.display(String($0), decimals: 6) }.map { $0 + " TRX" }, networkCap: quote.energyCap > 0 ? (ExactAmount.display(String(quote.energyCap), decimals: 6).map { $0 + " TRX" }) : nil, isTron: true, notes: ["This sends real assets from the wallet on this iPhone."],
                     buttonTitle: "Send on Mainnet", requiresAcknowledgment: false, busy: tron.busy
                 ) {
                     await tron.send(quote)
-                    if tron.pending != nil {
-                        openHistory()
-                        await tron.refresh()
-                    }
+                    if tron.pending != nil { await tron.refresh() }
                 }
             }
             .sheet(item: $backend.quote) { quote in
@@ -94,7 +99,7 @@ struct UnifiedSendView: View {
                     network: "\(quote.network.name) · \(quote.network.environment)",
                     contract: quote.contractAddress, feeLabel: "Estimated network fee",
                     fee: "\(quote.estimatedFeeDisplay) \(quote.nativeSymbol)",
-                    total: nil, expected: nil, isTron: false, notes: quote.warnings,
+                    total: nil, expected: nil, networkCap: nil, isTron: false, notes: quote.warnings,
                     buttonTitle: quote.network.isTestnet ? "Confirm and send" : "Send on Mainnet",
                     requiresAcknowledgment: !quote.network.isTestnet, busy: backend.busy
                 ) {
@@ -386,7 +391,7 @@ struct UnifiedSendView: View {
                         if usingTron { await tron.check() } else { await backend.refreshHistory() }
                         openHistory()
                     }
-                }.buttonStyle(NoraButton()).disabled(busy)
+                }.buttonStyle(NoraButton()).disabled(busy || (usingTron && tron.checkingStatus))
             } else if usingTron && tron.address == nil {
                 Button("Open wallet settings", action: openWallet).buttonStyle(NoraButton())
             } else if !usingTron && backend.endpoint == nil {
@@ -495,6 +500,7 @@ private struct FlightReview: View {
     let fee: String
     let total: String?
     let expected: String?
+    let networkCap: String?
     let isTron: Bool
     let notes: [String]
     let buttonTitle: String
@@ -607,6 +613,10 @@ private struct FlightReview: View {
                 Divider()
             }
             row(feeLabel, fee, "cylinder.split.1x2")
+            if let networkCap {
+                Divider()
+                row("Contract Energy cap", networkCap, "gauge.with.dots.needle.67percent")
+            }
             if let total {
                 if theme == .circuit {
                     Path { line in line.move(to: .zero); line.addLine(to: CGPoint(x: 460, y: 0)) }

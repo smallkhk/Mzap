@@ -7,6 +7,7 @@ actor TronNode {
     private let origin = URL(string: "https://api.trongrid.io")!
     private var reads: [String: Task<JSON, Error>] = [:]
     private var cachedParameters: (Date, JSON)?
+    private var verifiedFallback: (URL, Date)?
     private let maxFee: UInt64 = 100_000_000
 
     private func call(_ path: String, _ values: JSON = [:]) async throws -> JSON {
@@ -20,25 +21,52 @@ actor TronNode {
     }
 
     private func retryRead(_ path: String, _ payload: Data) async throws -> JSON {
-        for retry in 0...2 {
-            do { return try await post(path, payload) }
-            catch LocalTronError.rateLimit where retry < 2 {
-                try await Task.sleep(for: .milliseconds(retry == 0 ? 400 : 900))
-            } catch LocalTronError.provider where retry < 1 {
-                try await Task.sleep(for: .milliseconds(400))
-            } catch let error as URLError where retry < 1 &&
-                [URLError.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(error.code) {
-                try await Task.sleep(for: .milliseconds(400))
+        do {
+            for retry in 0...2 {
+                do { return try await post(path, payload) }
+                catch LocalTronError.rateLimit where retry < 2 {
+                    try await Task.sleep(for: .milliseconds(retry == 0 ? 400 : 900))
+                } catch LocalTronError.provider where retry < 1 {
+                    try await Task.sleep(for: .milliseconds(400))
+                } catch let error as URLError where retry < 1 &&
+                    [URLError.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(error.code) {
+                    try await Task.sleep(for: .milliseconds(400))
+                }
             }
+            throw LocalTronError.rateLimit
+        } catch {
+            if let failure = error as? LocalTronError, case .credential = failure { throw error }
+            if let configured = Store.key(Self.fallbackSlot), let endpoint = Self.chainstackURL(configured),
+               let fallback = try? await verifiedRead(path, payload, endpoint: endpoint) { return fallback }
+            throw error
         }
-        throw LocalTronError.rateLimit
     }
 
-    private func post(_ path: String, _ payload: Data) async throws -> JSON {
-        var request = URLRequest(url: origin.appendingPathComponent(path), timeoutInterval: 12)
+    static let fallbackSlot = UUID(uuidString: "250D122D-C8B1-40D7-91BB-D707DC1BBB18")!
+    static func chainstackURL(_ text: String) -> URL? {
+        guard let parsed = URLComponents(string: text), parsed.scheme == "https",
+              let host = parsed.host?.lowercased(), (host.hasSuffix(".chainstack.com") || host.hasSuffix(".p2pify.com")),
+              parsed.port == nil || parsed.port == 443, parsed.user == nil, parsed.password == nil,
+              parsed.fragment == nil, parsed.query == nil else { return nil }
+        return parsed.url
+    }
+
+    private func verifiedRead(_ path: String, _ payload: Data, endpoint: URL) async throws -> JSON {
+        if verifiedFallback?.0 != endpoint || Date().timeIntervalSince(verifiedFallback?.1 ?? .distantPast) > 600 {
+            let genesis = try await post("wallet/getblockbynum", Data("{\"num\":0}".utf8), at: endpoint)
+            guard genesis["blockID"] as? String == "00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc" else {
+                throw LocalTronError.provider
+            }
+            verifiedFallback = (endpoint, Date())
+        }
+        return try await post(path, payload, at: endpoint)
+    }
+
+    private func post(_ path: String, _ payload: Data, at alternate: URL? = nil) async throws -> JSON {
+        var request = URLRequest(url: (alternate ?? origin).appendingPathComponent(path), timeoutInterval: 12)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let key = Store.key(Self.providerKeySlot) {
+        if alternate == nil, let key = Store.key(Self.providerKeySlot) {
             request.setValue(key, forHTTPHeaderField: "TRON-PRO-API-KEY")
         }
         request.httpBody = payload
@@ -149,9 +177,15 @@ actor TronNode {
         try await simulate(contract, owner, selector, parameters).value
     }
 
-    func token(_ contract: String, owner: String) async throws -> DeviceTronAsset {
-        let normalized = try Self.addressBytes(contract)
-        guard Base58.encode(data: normalized) == contract else { throw LocalTronError.invalidToken }
+    func token(_ input: String, owner: String) async throws -> DeviceTronAsset {
+        let normalized: Data
+        if input.count == 42, let prefix = Data(tronHex: input), prefix.count == 21, prefix.first == 0x41 {
+            normalized = prefix
+        } else {
+            guard let address = try? Self.addressBytes(input) else { throw LocalTronError.invalidToken }
+            normalized = address
+        }
+        let contract = Base58.encode(data: normalized)
         let decimals = try await constant(contract, owner, "decimals()")
         guard decimals <= 36 else { throw LocalTronError.invalidToken }
         _ = try await constant(contract, owner, "balanceOf(address)", abiAddress(owner))
@@ -314,7 +348,13 @@ actor TronNode {
 
     func broadcast(id: String, payload: Data) async throws -> Bool {
         let acknowledgement = try await post("wallet/broadcasttransaction", payload)
-        guard acknowledgement["result"] as? Bool == true else { throw LocalTronError.rejected }
+        guard acknowledgement["result"] as? Bool == true else {
+            let code = acknowledgement["code"] as? String
+            if ["SIGERROR", "CONTRACT_VALIDATE_ERROR", "TRANSACTION_EXPIRATION_ERROR"].contains(code) {
+                throw LocalTronError.rejected
+            }
+            throw TransferError.ambiguous
+        }
         let returnedID = (acknowledgement["txid"] as? String) ?? (acknowledgement["txID"] as? String)
         guard Self.acceptsBroadcast(true, returnedID: returnedID, originalID: id) else { throw TransferError.ambiguous }
         return true
