@@ -5,16 +5,29 @@ actor TronNode {
     private typealias JSON = [String: Any]
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
     private let origin = URL(string: "https://api.trongrid.io")!
+    private var reads: [String: Task<JSON, Error>] = [:]
     private var cachedParameters: (Date, JSON)?
     private let maxFee: UInt64 = 100_000_000
 
     private func call(_ path: String, _ values: JSON = [:]) async throws -> JSON {
-        let payload = try JSONSerialization.data(withJSONObject: values)
+        let payload = try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])
+        let requestID = path + "|" + payload.base64EncodedString()
+        if let existing = reads[requestID] { return try await existing.value }
+        let request = Task { try await self.retryRead(path, payload) }
+        reads[requestID] = request
+        defer { reads.removeValue(forKey: requestID) }
+        return try await request.value
+    }
+
+    private func retryRead(_ path: String, _ payload: Data) async throws -> JSON {
         for retry in 0...2 {
             do { return try await post(path, payload) }
             catch LocalTronError.rateLimit where retry < 2 {
                 try await Task.sleep(for: .milliseconds(retry == 0 ? 400 : 900))
             } catch LocalTronError.provider where retry < 1 {
+                try await Task.sleep(for: .milliseconds(400))
+            } catch let error as URLError where retry < 1 &&
+                [URLError.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(error.code) {
                 try await Task.sleep(for: .milliseconds(400))
             }
         }
@@ -68,6 +81,16 @@ actor TronNode {
                   CharacterSet.controlCharacters.contains($0) || [0x202A, 0x202B, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069].contains($0.value)
               }) else { return nil }
         return value
+    }
+
+    static func acceptsBroadcast(_ accepted: Bool, returnedID: String?, originalID: String) -> Bool {
+        accepted && (returnedID == nil || returnedID?.lowercased() == originalID.lowercased())
+    }
+
+    static func expectedBurn(energy: UInt64, availableEnergy: UInt64, energyPrice: UInt64,
+                             bandwidth: UInt64, availableBandwidth: UInt64, bytePrice: UInt64) -> UInt64 {
+        let missing = energy > availableEnergy ? energy - availableEnergy : 0
+        return missing * energyPrice + (availableBandwidth < bandwidth ? bandwidth * bytePrice : 0)
     }
 
     private func metadata(_ contract: String, _ owner: String, _ method: String) async throws -> String? {
@@ -172,6 +195,9 @@ actor TronNode {
         var energyCap: UInt64 = 0
         var expected: UInt64 = 0
         var activation: UInt64 = 0
+        var activationBandwidth: UInt64 = 0
+        var energyPrice: UInt64 = 0
+        var availableEnergy: UInt64 = 0
         if let contract = asset.contract {
             let input = try abiAddress(recipient) + word(raw)
             let args = try arguments(contract, sender, "transfer(address,uint256)", input)
@@ -196,18 +222,25 @@ actor TronNode {
                 energy = used
             }
             guard energy <= 20_000_000 else { throw LocalTronError.estimateUnavailable }
-            let unit = try price("getEnergyFee")
-            energyCap = energy * unit * 5 / 4 + 1
-            let available = try remaining("EnergyLimit", "EnergyUsed")
-            expected = (energy > available ? energy - available : 0) * unit
-        } else if (try await call("wallet/getaccount", to))["address"] == nil {
-            activation = try price("getCreateNewAccountFeeInSystemContract") + price("getCreateAccountFee")
+            energyPrice = try price("getEnergyFee")
+            energyCap = energy * energyPrice * 5 / 4 + 1
+            availableEnergy = try remaining("EnergyLimit", "EnergyUsed")
+        } else {
+            let targetAccount = try await call("wallet/getaccount", to)
+            if targetAccount["address"] == nil {
+                activation = try price("getCreateNewAccountFeeInSystemContract")
+                activationBandwidth = try price("getCreateAccountFee")
+            }
         }
         let free = try remaining("freeNetLimit", "freeNetUsed")
         let staked = try remaining("NetLimit", "NetUsed")
-        let usableBandwidth = activation > 0 ? staked : max(free, staked)
-        expected += activation + (usableBandwidth < bandwidth ? bandwidth * bytePrice : 0)
-        let reserve = activation + bandwidth * bytePrice + energyCap
+        let usableBandwidth = max(free, staked)
+        let bandwidthBound = activation > 0 ? activationBandwidth : bandwidth * bytePrice
+        expected = activation > 0
+            ? activation + (staked < bandwidth ? activationBandwidth : 0)
+            : Self.expectedBurn(energy: energy, availableEnergy: availableEnergy, energyPrice: energyPrice,
+                                bandwidth: bandwidth, availableBandwidth: usableBandwidth, bytePrice: bytePrice)
+        let reserve = activation + bandwidthBound + energyCap
         guard balances.token >= raw else { throw TransferError.funds }
         guard reserve <= maxFee else { throw LocalTronError.provider }
         let need = reserve + (asset.contract == nil ? raw : 0)
@@ -263,7 +296,8 @@ actor TronNode {
             transaction.transfer = transfer
         }
         let bytes = try DeviceTronKey.unlock(address: approved.sender)
-        guard Date() < approved.expires, let key = PrivateKey(data: bytes),
+        guard Date() < approved.expires else { throw TransferError.quoteChanged }
+        guard let key = PrivateKey(data: bytes),
               CoinType.tron.deriveAddress(privateKey: key) == approved.sender else { throw LocalTronError.wrongWallet }
         var input = TronSigningInput()
         input.privateKey = bytes
@@ -282,7 +316,7 @@ actor TronNode {
         let acknowledgement = try await post("wallet/broadcasttransaction", payload)
         guard acknowledgement["result"] as? Bool == true else { throw LocalTronError.rejected }
         let returnedID = (acknowledgement["txid"] as? String) ?? (acknowledgement["txID"] as? String)
-        guard returnedID == nil || returnedID?.lowercased() == id else { throw TransferError.ambiguous }
+        guard Self.acceptsBroadcast(true, returnedID: returnedID, originalID: id) else { throw TransferError.ambiguous }
         return true
     }
 
@@ -317,7 +351,17 @@ actor TronNode {
             updated.state = matching.count == 1 && (info["receipt"] as? JSON)?["result"] as? String == "SUCCESS"
                 ? .confirmed : .verifying
         } else {
-            updated.state = .confirmed
+            let raw = tx["raw_data"] as? JSON
+            let contracts = raw?["contract"] as? [JSON]
+            let parameter = contracts?.first?["parameter"] as? JSON
+            let value = parameter?["value"] as? JSON
+            let from = try Self.addressBytes(attempt.sender).tronHex
+            let to = try Self.addressBytes(attempt.recipient).tronHex
+            let matches = contracts?.count == 1 && contracts?.first?["type"] as? String == "TransferContract"
+                && (value?["owner_address"] as? String)?.lowercased() == from
+                && (value?["to_address"] as? String)?.lowercased() == to
+                && (try? integer(value?["amount"])) == UInt64(attempt.amount)
+            updated.state = matches ? .confirmed : .verifying
         }
         return updated
     }

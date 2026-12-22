@@ -40,6 +40,17 @@ final class TransferTests: XCTestCase {
 }
 
 final class TronMetadataTests: XCTestCase {
+    func testResourceAccountingAndBroadcastIdentity() {
+        XCTAssertEqual(TronNode.expectedBurn(energy: 64_000, availableEnergy: 14_000, energyPrice: 100,
+                                            bandwidth: 285, availableBandwidth: 300, bytePrice: 1000), 5_000_000)
+        XCTAssertEqual(TronNode.expectedBurn(energy: 0, availableEnergy: 0, energyPrice: 100,
+                                            bandwidth: 285, availableBandwidth: 40, bytePrice: 1000), 285_000)
+        XCTAssertTrue(TronNode.acceptsBroadcast(true, returnedID: nil, originalID: "abcd"))
+        XCTAssertTrue(TronNode.acceptsBroadcast(true, returnedID: "ABCD", originalID: "abcd"))
+        XCTAssertFalse(TronNode.acceptsBroadcast(true, returnedID: "bbbb", originalID: "abcd"))
+        XCTAssertFalse(TronNode.acceptsBroadcast(false, returnedID: "abcd", originalID: "abcd"))
+    }
+
     func testStandardAndLegacyMetadata() {
         let head = String(repeating: "0", count: 62) + "20"
         let length = String(repeating: "0", count: 63) + "4"

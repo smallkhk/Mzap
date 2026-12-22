@@ -121,7 +121,7 @@ struct ThemeArtwork: View {
             Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
         }
         func point(_ a: Double, _ radius: CGFloat) -> CGPoint {
-            CGPoint(x: center.x + cos(a) * radius, y: center.y + sin(a) * radius)
+            CGPoint(x: center.x + CGFloat(Foundation.cos(a)) * radius, y: center.y + CGFloat(Foundation.sin(a)) * radius)
         }
         let bracket = Chamfer(corner: r * 0.26).path(in: CGRect(x: 4, y: s.height * 0.1, width: s.width - 8, height: s.height * 0.80))
         ctx.fill(bracket, with: .linearGradient(.init(colors: [Color(noraHex: 0x303032), Color(noraHex: 0x181819)]),

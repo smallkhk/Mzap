@@ -39,23 +39,29 @@ struct UnifiedSendView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     heading
                     if tron.fixture { Text("FIXTURE · NO FUNDS").font(.caption2) }
                     themedAmount
-                    recipientPanel
-                    if theme.isKeypad { keypad }
+                    if theme.isKeypad {
+                        VStack(spacing: 5) { recipientPanel; keypad }
+                            .padding(.vertical, 4)
+                            .background(theme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    } else {
+                        recipientPanel
+                    }
                     if let notice {
                         Label(notice, systemImage: "exclamationmark.circle")
                             .font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .frame(maxWidth: 460)
-                .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.vertical, 5).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .background { ThemeBackground(theme: theme) }
             .foregroundStyle(theme.ink)
+            .tint(theme == .circuit ? theme.ink : theme.accent)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 10) {
                     sendAction
@@ -153,7 +159,7 @@ struct UnifiedSendView: View {
     @ViewBuilder private var themedAmount: some View {
         switch theme {
         case .lagoon:
-            ThemeArtwork(kind: .lagoon(review: false)).frame(height: 134)
+            ThemeArtwork(kind: .lagoon(review: false)).frame(height: 132).padding(.top, -17)
             assetButton.frame(maxWidth: 245)
             amountEntry
         case .ember:
@@ -348,7 +354,7 @@ struct UnifiedSendView: View {
                 }
             }
         }
-        .padding(theme == .circuit ? 3 : 12)
+        .padding(theme == .circuit ? 3 : 7)
         .modifier(ThemePlate(theme: theme, fill: theme.surface, outlined: theme != .lagoon))
     }
 
@@ -405,7 +411,7 @@ struct UnifiedSendView: View {
                         tron.asset = asset
                         usingTron = true
                         picker = false
-                    } label: { assetRow(asset.label, "TRON Mainnet", usingTron && tron.asset == asset) }
+                    } label: { assetRow(asset.label, asset.name.map { "\($0) · Unverified · TRON Mainnet" } ?? "TRON Mainnet", usingTron && tron.asset == asset) }
                 }
                 ForEach(backend.assets.filter { matches("\($0.name) \($0.symbol) \($0.network.name)") }) { asset in
                     Button {
@@ -498,6 +504,7 @@ private struct FlightReview: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.noraTheme) private var theme
     @State private var verifying: String?
+    @State private var submitting = false
     @ScaledMetric(relativeTo: .largeTitle) private var reviewScale = 55
     @State private var mainnetAcknowledged = false
 
@@ -534,15 +541,15 @@ private struct FlightReview: View {
         .background { ThemeBackground(theme: theme) }
         .accessibilityIdentifier("theme-review-screen")
         .safeAreaInset(edge: .bottom) {
-            let disabled = busy || (requiresAcknowledgment && !mainnetAcknowledged)
+            let disabled = busy || submitting || (requiresAcknowledgment && !mainnetAcknowledged)
             Group {
                 if theme == .ember {
-                    EmberConfirmTrack(title: busy ? "Authorizing…" : buttonTitle, disabled: disabled) {
-                        Task { await confirm() }
+                    EmberConfirmTrack(title: busy || submitting ? "Authorizing…" : buttonTitle, disabled: disabled) {
+                        submit()
                     }
                 } else {
-                    ThemeAction(theme: theme, title: busy ? "Authorizing…" : buttonTitle, icon: "faceid", review: true) {
-                        Task { await confirm() }
+                    ThemeAction(theme: theme, title: busy || submitting ? "Authorizing…" : buttonTitle, icon: "faceid", review: true) {
+                        submit()
                     }.disabled(disabled)
                 }
             }.frame(maxWidth: 460).padding(.horizontal, 20).padding(.vertical, 12)
@@ -556,6 +563,15 @@ private struct FlightReview: View {
                 Text(entry.text).font(.body.monospaced()).textSelection(.enabled)
                 Button("Done") { verifying = nil }
             }.padding(24).presentationDetents([.medium])
+        }
+    }
+
+    private func submit() {
+        guard !submitting && !busy else { return }
+        submitting = true
+        Task {
+            defer { submitting = false }
+            await confirm()
         }
     }
 
