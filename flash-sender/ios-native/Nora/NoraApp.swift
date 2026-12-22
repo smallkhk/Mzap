@@ -86,6 +86,9 @@ struct NoraApp: App {
                        let selected = NoraTheme(rawValue: String(flag.dropFirst("--nora-theme=".count))) {
                         visualTheme = selected
                     }
+                    if ProcessInfo.processInfo.arguments.contains("--nora-theme-review") {
+                        await tron.review()
+                    }
                 }
             }
             #endif

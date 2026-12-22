@@ -38,20 +38,47 @@ jobs:
           name: Nora-unsigned-IPA-not-installable
           path: ${{ runner.temp }}/Nora-unsigned-not-installable.ipa
           if-no-files-found: error
-      - name: Run unit regressions and capture theme fixtures
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: flash-sender/ios-native
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build simulator app and boot iPhone 16
         run: |
-          xcodebuild test -project Nora.xcodeproj -scheme Nora \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
-            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/NoraThemes.xcresult" \
-            -only-testing:NoraTests -only-testing:NoraUITests/NoraThemeCaptures CODE_SIGNING_ALLOWED=NO
-      - name: Export simulator screenshots
-        if: always()
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          udid="$(xcrun simctl list devices available -j | jq -r '.devices | to_entries[] | select(.key | endswith("iOS-18-5")) | .value[] | select(.name == "iPhone 16") | .udid' | head -1)"
+          test -n "$udid"
+          echo "NORA_SIM=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcodebuild build -project Nora.xcodeproj -scheme Nora -configuration Debug \
+            -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/nora-sim-build" CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          xcrun simctl install "$udid" "$RUNNER_TEMP/nora-sim-build/Build/Products/Debug-iphonesimulator/Nora.app"
+      - name: Capture six fixture screens
         run: |
-          if [ -d "$RUNNER_TEMP/NoraThemes.xcresult" ]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NoraThemes.xcresult" --output-path "$RUNNER_TEMP/nora-theme-screenshots"
-          fi
+          mkdir -p "$RUNNER_TEMP/nora-theme-screenshots"
+          for theme in lagoon ember circuit; do
+            for screen in send review; do
+              xcrun simctl terminate "$NORA_SIM" tech.nora.flashsender || true
+              flags=()
+              if [ "$screen" = review ]; then flags+=(--nora-theme-review); fi
+              xcrun simctl launch "$NORA_SIM" tech.nora.flashsender --nora-theme-fixture "--nora-theme=$theme" "${flags[@]}"
+              sleep 3
+              xcrun simctl io "$NORA_SIM" screenshot "$RUNNER_TEMP/nora-theme-screenshots/$theme-$screen.png"
+            done
+          done
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: Nora-theme-simulator
           path: ${{ runner.temp }}/nora-theme-screenshots
+          if-no-files-found: error
+      - name: Run unit and visual regression tests
+        run: |
+          xcodebuild test -project Nora.xcodeproj -scheme Nora -destination "id=$NORA_SIM" \
+            -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/nora-sim-build" \
+            -resultBundlePath "$RUNNER_TEMP/NoraThemes.xcresult" \
+            -only-testing:NoraTests -only-testing:NoraUITests/NoraThemeCaptures CODE_SIGNING_ALLOWED=NO
