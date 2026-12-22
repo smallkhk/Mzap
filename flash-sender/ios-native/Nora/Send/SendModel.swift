@@ -28,7 +28,7 @@ final class SendModel: ObservableObject {
 
     init(preview: Bool = false) {
         #if DEBUG
-        if preview || ProcessInfo.processInfo.arguments.contains("--nora-fixture") {
+        if preview || ProcessInfo.processInfo.arguments.contains("--nora-fixture") || ProcessInfo.processInfo.arguments.contains("--nora-theme-fixture") {
             fixture = true
             api = FixtureAPI()
             return

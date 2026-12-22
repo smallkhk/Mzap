@@ -14,9 +14,21 @@ final class DeviceTronModel: ObservableObject {
     @Published var issue: String?
     @Published private(set) var busy = false
     private let service = TronNode()
+    private(set) var fixture = false
     private var ledgerIssue = false
 
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--nora-theme-fixture") {
+            fixture = true
+            address = FixtureAPI.sender
+            tokens = []
+            recipient = FixtureAPI.recipient
+            amount = "25.00"
+            balance = "184.62"
+            return
+        }
+        #endif
         do {
             let path = try ledger()
             if FileManager.default.fileExists(atPath: path.path) {
@@ -46,7 +58,7 @@ final class DeviceTronModel: ObservableObject {
     private func draftChanged() { quote = nil }
 
     func importWallet(_ secret: String) throws {
-        guard address == nil, !busy else { throw LocalTronError.wrongWallet }
+        guard !fixture, address == nil, !busy else { throw LocalTronError.wrongWallet }
         let imported = try DeviceTronKey.install(secret)
         Store.save(imported, "nora.tron.address")
         address = imported
@@ -54,7 +66,7 @@ final class DeviceTronModel: ObservableObject {
     }
 
     func disconnect() {
-        guard !busy, pending == nil, let address else { return }
+        guard !fixture, !busy, pending == nil, let address else { return }
         do {
             try DeviceTronKey.remove(address: address)
             Store.clear("nora.tron.address")
@@ -67,28 +79,67 @@ final class DeviceTronModel: ObservableObject {
     }
 
     func addToken(_ input: String) async throws {
-        guard let address, !busy else { throw LocalTronError.wrongWallet }
+        guard !fixture, let address, !busy else { throw LocalTronError.wrongWallet }
         busy = true
         defer { busy = false }
         let token = try await service.token(input.trimmingCharacters(in: .whitespacesAndNewlines), owner: address)
-        if !tokens.contains(where: { $0.id == token.id }) {
-            tokens.append(token)
-            Store.save(tokens, "nora.tron.tokens")
-        }
+        if let index = tokens.firstIndex(where: { $0.id == token.id }) { tokens[index] = token }
+        else { tokens.append(token) }
+        Store.save(tokens, "nora.tron.tokens")
         asset = token
     }
 
     func refresh() async {
-        guard let address else { return }
+        guard !fixture, let address else { return }
         let selected = asset
         balance = nil
         guard let result = try? await service.balances(selected, owner: address),
               self.address == address, asset == selected, !Task.isCancelled else { return }
         balance = ExactAmount.display(String(result.token), decimals: selected.decimals)
+        if let contract = selected.contract, selected.name == nil,
+           let updated = try? await service.token(contract, owner: address),
+           self.address == address, asset == selected, updated.decimals == selected.decimals,
+           let index = tokens.firstIndex(where: { $0.id == selected.id }), updated != selected {
+            tokens[index] = updated
+            Store.save(tokens, "nora.tron.tokens")
+            asset = updated
+        }
+    }
+
+    func useMaximum() async {
+        guard let available = balance, let maximum = ExactAmount.baseUnits(available, decimals: asset.decimals).flatMap(UInt64.init),
+              let address, !busy, pending == nil else { return }
+        if fixture {
+            amount = asset.contract == nil ? "184.17" : available
+            return
+        }
+        let selected = asset
+        let target = trimmedRecipient
+        let previousAmount = amount
+        busy = true
+        issue = nil
+        defer { busy = false }
+        do {
+            let probe = try await service.quote(sender: address, recipient: target, asset: selected,
+                                                raw: selected.contract == nil ? 1 : maximum)
+            let reserve = selected.contract == nil ? probe.reserve : 0
+            guard maximum > reserve else { throw TransferError.funds }
+            let value = maximum - reserve
+            if selected.contract == nil {
+                _ = try await service.quote(sender: address, recipient: target, asset: selected, raw: value)
+            }
+            guard self.address == address, asset == selected, trimmedRecipient == target, amount == previousAmount else { return }
+            if let display = ExactAmount.display(String(value), decimals: selected.decimals) { amount = display }
+        } catch { issue = error.localizedDescription }
     }
 
     func review() async {
         guard canReview, let address, let rawAmount else { return }
+        if fixture {
+            quote = DeviceTronQuote(sender: address, recipient: trimmedRecipient, asset: asset, raw: rawAmount,
+                                    energy: 0, energyCap: 0, reserve: 450_000, expires: Date().addingTimeInterval(120))
+            return
+        }
         let draft = (asset, trimmedRecipient, amount)
         busy = true
         issue = nil
@@ -101,7 +152,7 @@ final class DeviceTronModel: ObservableObject {
     }
 
     func send(_ approved: DeviceTronQuote) async {
-        guard quote?.id == approved.id, !busy, pending == nil, !ledgerIssue, address == approved.sender else { return }
+        guard !fixture, quote?.id == approved.id, !busy, pending == nil, !ledgerIssue, address == approved.sender else { return }
         busy = true
         issue = nil
         defer { busy = false }
@@ -114,10 +165,13 @@ final class DeviceTronModel: ObservableObject {
             try persist([record] + attempts)
             quote = nil
             amount = ""
-            if (try? await service.broadcast(id: result.id, payload: result.payload)) == true {
+            do {
+                _ = try await service.broadcast(id: result.id, payload: result.payload)
                 var changed = attempts
                 changed[0].state = .pending
                 try persist(changed)
+            } catch {
+                issue = "Submission needs verification. Check the original transaction in History."
             }
         } catch {
             quote = nil
@@ -126,7 +180,7 @@ final class DeviceTronModel: ObservableObject {
     }
 
     func check() async {
-        guard !busy, let pending else { return }
+        guard !fixture, !busy, let pending else { return }
         busy = true
         defer { busy = false }
         do {
@@ -180,6 +234,9 @@ struct TronWalletSettings: View {
     @State private var importWallet = false
     @State private var addToken = false
     @State private var removeWallet = false
+    @State private var apiKey = ""
+    @State private var keyIssue: String?
+    @State private var hasAPIKey = Store.key(TronNode.providerKeySlot) != nil
 
     var body: some View {
         Form {
@@ -199,11 +256,35 @@ struct TronWalletSettings: View {
                 Section("TRC‑20 tokens") {
                     ForEach(model.tokens) { token in
                         if let contract = token.contract {
-                            AddressDetail(title: "Token contract", value: contract)
+                            AddressDetail(title: token.name.map { "\($0) · Unverified" } ?? "Token contract", value: contract)
                         }
                     }
                     Button("Add token by contract", systemImage: "plus") { addToken = true }
                         .disabled(model.busy)
+                }
+            }
+            if !model.fixture {
+                Section("TronGrid connection") {
+                    SecureField(hasAPIKey ? "API key saved" : "TronGrid API key", text: $apiKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Save API key") {
+                        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !key.isEmpty else { return }
+                        do {
+                            try Store.replaceKey(key, namespace: TronNode.providerKeySlot)
+                            apiKey = ""
+                            hasAPIKey = true
+                            keyIssue = nil
+                            Task { await model.refresh() }
+                        } catch { keyIssue = LocalTronError.keychain.localizedDescription }
+                    }.disabled(apiKey.isEmpty)
+                    if hasAPIKey {
+                        Button("Remove API key", role: .destructive) {
+                            Store.removeKey(TronNode.providerKeySlot)
+                            hasAPIKey = false
+                        }
+                    }
+                    if let keyIssue { Text(keyIssue).font(.footnote) }
                 }
             }
             if let issue = model.issue {

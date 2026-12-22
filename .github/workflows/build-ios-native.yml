@@ -38,3 +38,20 @@ jobs:
           name: Nora-unsigned-IPA-not-installable
           path: ${{ runner.temp }}/Nora-unsigned-not-installable.ipa
           if-no-files-found: error
+      - name: Run unit regressions and capture theme fixtures
+        run: |
+          xcodebuild test -project Nora.xcodeproj -scheme Nora \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/NoraThemes.xcresult" \
+            -only-testing:NoraTests -only-testing:NoraUITests/NoraThemeCaptures CODE_SIGNING_ALLOWED=NO
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/NoraThemes.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NoraThemes.xcresult" --output-path "$RUNNER_TEMP/nora-theme-screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nora-theme-simulator
+          path: ${{ runner.temp }}/nora-theme-screenshots

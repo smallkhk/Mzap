@@ -54,6 +54,13 @@ enum Store {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw TransferError.authorization }
     }
+    static func replaceKey(_ credential: String, namespace: UUID) throws {
+        let updated = SecItemUpdate(query(namespace) as CFDictionary,
+                                    [kSecValueData as String: Data(credential.utf8)] as CFDictionary)
+        if updated == errSecItemNotFound { try saveKey(credential, namespace: namespace) }
+        else if updated != errSecSuccess { throw TransferError.authorization }
+    }
+
     static func removeKey(_ namespace: UUID) {
         SecItemDelete(query(namespace) as CFDictionary)
     }

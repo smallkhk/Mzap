@@ -4,9 +4,15 @@ import Security
 import WalletCore
 
 enum LocalTronError: LocalizedError {
-    case invalidSecret, invalidToken, wrongWallet, provider, outstanding, keychain, signing, approval
+    case rateLimit, rejected, activation, estimateUnavailable, executionReverted, credential, invalidSecret, invalidToken, wrongWallet, provider, outstanding, keychain, signing, approval
     var errorDescription: String? {
         switch self {
+        case .rateLimit: "TronGrid is rate limiting requests. Add a TronGrid API key in Settings or try again shortly."
+        case .rejected: "The network rejected this transfer. Check its original transaction ID before trying again."
+        case .activation: "The sending address needs an activated TRON account with TRX for fees."
+        case .estimateUnavailable: "The provider could not estimate Energy for this token. No transaction was sent."
+        case .executionReverted: "Token simulation reverted or declined the transfer. Check the recipient and token restrictions."
+        case .credential: "TronGrid rejected the API key. Check Settings → TRON Wallet."
         case .invalidSecret: "Enter a valid TRON private key or 12-word recovery phrase."
         case .invalidToken: "This address did not return supported TRC‑20 token metadata."
         case .wrongWallet: "The reviewed transfer does not match the current device wallet."
@@ -98,8 +104,10 @@ enum DeviceTronKey {
 struct DeviceTronAsset: Codable, Identifiable, Equatable {
     let contract: String?
     let decimals: Int
+    var name: String? = nil
+    var symbol: String? = nil
     var id: String { contract ?? "trx" }
-    var label: String { contract == nil ? "TRX" : "TRC‑20 · " + String(id.prefix(6)) + "…" + String(id.suffix(4)) }
+    var label: String { contract == nil ? "TRX" : symbol ?? ("TRC‑20 · " + String(id.prefix(6)) + "…" + String(id.suffix(4))) }
     static let trx = DeviceTronAsset(contract: nil, decimals: 6)
 }
 
@@ -112,6 +120,7 @@ struct DeviceTronQuote: Identifiable {
     let energy: UInt64
     let energyCap: UInt64
     let reserve: UInt64
+    var estimatedBurn: UInt64? = nil
     let expires: Date
     var display: String { ExactAmount.display(String(raw), decimals: asset.decimals) ?? String(raw) }
 }

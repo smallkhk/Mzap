@@ -46,6 +46,7 @@ struct SettingsView: View {
     @ObservedObject var model: SendModel
     @ObservedObject var tron: DeviceTronModel
     @Binding var appearance: String
+    @Binding var visualTheme: NoraTheme
     @Binding var showTronWallet: Bool
     @State private var url = ""
     @State private var secret = ""
@@ -89,7 +90,23 @@ struct SettingsView: View {
                     Button("Refresh asset catalog") { Task { await model.refresh(force: true) } }
                 }
                 Section("Appearance") {
-                    Picker("Theme", selection: $appearance) {
+                    ForEach(NoraTheme.allCases) { theme in
+                        Button {
+                            visualTheme = theme
+                        } label: {
+                            HStack(spacing: 14) {
+                                ThemeThumbnail(theme: theme)
+                                Text(theme.name).foregroundStyle(NoraColor.text)
+                                Spacer()
+                                if theme == visualTheme {
+                                    Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("theme-" + theme.rawValue)
+                        .accessibilityAddTraits(theme == visualTheme ? [.isSelected] : [])
+                    }
+                    Picker("Settings and History appearance", selection: $appearance) {
                         Text("Dark").tag("dark")
                         Text("Light").tag("light")
                         Text("System").tag("system")

@@ -5,6 +5,7 @@ struct NoraApp: App {
     @StateObject private var model = SendModel()
     @StateObject private var tron = DeviceTronModel()
     @AppStorage("nora.send.usesTRON") private var usingTron = true
+    @AppStorage("nora.visualTheme") private var visualTheme: NoraTheme = .lagoon
     @State private var showTronSettings = false
     @AppStorage("nora.standalone.appearance") private var appearance = "light"
     @AppStorage("nora.welcomed") private var welcomed = false
@@ -14,6 +15,7 @@ struct NoraApp: App {
 
     private var hasWelcomed: Bool {
         #if DEBUG
+        if tron.fixture { return true }
         if model.fixture {
             return fixtureWelcomed || !ProcessInfo.processInfo.arguments.contains("--nora-welcome")
         }
@@ -24,9 +26,11 @@ struct NoraApp: App {
     private var theme: ColorScheme? {
         let arguments = ProcessInfo.processInfo.arguments
         #if DEBUG
+        if tron.fixture { return visualTheme.scheme }
         if arguments.contains("--nora-light") { return .light }
         if arguments.contains("--nora-fixture") { return .dark }
         #endif
+        if tab == 0 { return visualTheme.scheme }
         return appearance == "system" ? nil : appearance == "light" ? .light : .dark
     }
 
@@ -35,28 +39,30 @@ struct NoraApp: App {
             Group {
                 if hasWelcomed {
                     VStack(spacing: 0) {
-                        if model.fixture {
+                        if model.fixture && !tron.fixture {
                             EnvironmentBadge(text: "FIXTURE · NO FUNDS").padding(.vertical, 4)
                         }
                         TabView(selection: $tab) {
-                            if model.fixture {
+                            if model.fixture && !tron.fixture {
                                 SendView(model: model) { tab = 1 }.tag(0)
                                     .tabItem { Label("Send", systemImage: "arrow.up.right") }
                             } else {
-                                UnifiedSendView(backend: model, tron: tron, usingTron: $usingTron) {
-                                    tab = 1
-                                } openSettings: {
-                                    showTronSettings = usingTron
-                                    tab = 2
-                                }
-                                .tag(0).tabItem { Label("Send", systemImage: "arrow.up.right") }
+                                UnifiedSendView(
+                                    backend: model, tron: tron, usingTron: $usingTron,
+                                    openHistory: { tab = 1 },
+                                    openSettings: { tab = 2 },
+                                    openConnection: { showTronSettings = false; tab = 2 },
+                                    openWallet: { showTronSettings = true; tab = 2 }
+                                )
+                                .toolbar(.hidden, for: .tabBar)
+                                .tag(0).tabItem { Label("Send", systemImage: "paperplane.fill") }
                             }
                             HistoryView(model: model, tron: tron) {
                                 if !model.fixture { usingTron = false }
                                 tab = 0
                             }
                             .tag(1).tabItem { Label("History", systemImage: "clock") }
-                            SettingsView(model: model, tron: tron, appearance: $appearance, showTronWallet: $showTronSettings)
+                            SettingsView(model: model, tron: tron, appearance: $appearance, visualTheme: $visualTheme, showTronWallet: $showTronSettings)
                                 .tag(2).tabItem { Label("Settings", systemImage: "gearshape") }
                         }
                     }.background(NoraColor.canvas)
@@ -67,10 +73,22 @@ struct NoraApp: App {
                     }
                 }
             }
+            .environment(\.noraTheme, visualTheme)
             .foregroundStyle(NoraColor.text)
             .preferredColorScheme(theme)
             .tint(NoraColor.action)
             .task(id: scene) { if scene == .active { await model.refresh() } }
+            #if DEBUG
+            .task {
+                if tron.fixture {
+                    usingTron = true
+                    if let flag = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--nora-theme=") }),
+                       let selected = NoraTheme(rawValue: String(flag.dropFirst("--nora-theme=".count))) {
+                        visualTheme = selected
+                    }
+                }
+            }
+            #endif
             .task(id: scene == .active ? model.unresolved : nil) { if scene == .active { await model.poll() } }
         }
     }

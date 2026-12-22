@@ -119,3 +119,33 @@ final class NoraScreenshots: XCTestCase {
         screenPair("accessibility", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
     }
 }
+
+final class NoraThemeCaptures: XCTestCase {
+    private func capture(_ name: String, _ app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testLagoon() { captureTheme("lagoon") }
+    func testEmber() { captureTheme("ember") }
+    func testCircuit() { captureTheme("circuit") }
+
+    private func captureTheme(_ name: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--nora-theme-fixture", "--nora-theme=" + name]
+        app.launch()
+        let review = app.buttons["theme-review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        if name != "circuit" {
+            let key = app.buttons["key-9"]
+            XCTAssertTrue(key.exists)
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+        }
+        capture(name + "-send", app)
+        review.tap()
+        XCTAssertTrue(app.staticTexts["Review transfer"].waitForExistence(timeout: 10))
+        capture(name + "-review", app)
+    }
+}

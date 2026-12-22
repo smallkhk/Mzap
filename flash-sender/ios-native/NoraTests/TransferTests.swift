@@ -38,3 +38,14 @@ final class TransferTests: XCTestCase {
         XCTAssertNoThrow(try Endpoint("https://example.com"))
     }
 }
+
+final class TronMetadataTests: XCTestCase {
+    func testStandardAndLegacyMetadata() {
+        let head = String(repeating: "0", count: 62) + "20"
+        let length = String(repeating: "0", count: 63) + "4"
+        let body = "55534454" + String(repeating: "0", count: 56)
+        XCTAssertEqual(TronNode.metadataText(head + length + body), "USDT")
+        XCTAssertEqual(TronNode.metadataText(body), "USDT")
+        XCTAssertNil(TronNode.metadataText(head + String(repeating: "f", count: 64) + body))
+    }
+}

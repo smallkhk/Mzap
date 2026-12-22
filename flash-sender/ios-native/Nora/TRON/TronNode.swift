@@ -5,24 +5,76 @@ actor TronNode {
     private typealias JSON = [String: Any]
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
     private let origin = URL(string: "https://api.trongrid.io")!
+    private var cachedParameters: (Date, JSON)?
     private let maxFee: UInt64 = 100_000_000
 
     private func call(_ path: String, _ values: JSON = [:]) async throws -> JSON {
         let payload = try JSONSerialization.data(withJSONObject: values)
-        return try await post(path, payload)
+        for retry in 0...2 {
+            do { return try await post(path, payload) }
+            catch LocalTronError.rateLimit where retry < 2 {
+                try await Task.sleep(for: .milliseconds(retry == 0 ? 400 : 900))
+            } catch LocalTronError.provider where retry < 1 {
+                try await Task.sleep(for: .milliseconds(400))
+            }
+        }
+        throw LocalTronError.rateLimit
     }
 
     private func post(_ path: String, _ payload: Data) async throws -> JSON {
         var request = URLRequest(url: origin.appendingPathComponent(path), timeoutInterval: 12)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let key = Store.key(Self.providerKeySlot) {
+            request.setValue(key, forHTTPHeaderField: "TRON-PRO-API-KEY")
+        }
         request.httpBody = payload
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode),
+        guard let response = response as? HTTPURLResponse else { throw LocalTronError.provider }
+        if [401, 403].contains(response.statusCode) {
+            throw Store.key(Self.providerKeySlot) == nil ? LocalTronError.rateLimit : LocalTronError.credential
+        }
+        if response.statusCode == 429 { throw LocalTronError.rateLimit }
+        guard (200..<300).contains(response.statusCode),
               let object = try JSONSerialization.jsonObject(with: data) as? JSON,
               object["Error"] == nil, object["error"] == nil else { throw LocalTronError.provider }
         return object
+    }
+
+    static let providerKeySlot = UUID(uuidString: "CB2D66C0-F4C4-4E09-8E42-E60BB3186938")!
+
+    private func parameters() async throws -> JSON {
+        if let (timestamp, value) = cachedParameters, Date().timeIntervalSince(timestamp) < 60 {
+            return value
+        }
+        let result = try await call("wallet/getchainparameters")
+        cachedParameters = (Date(), result)
+        return result
+    }
+
+    static func metadataText(_ hex: String) -> String? {
+        guard let data = Data(tronHex: hex), data.count >= 32 else { return nil }
+        let bytes: Data
+        if data.count == 32 {
+            bytes = Data(data.prefix(while: { $0 != 0 }))
+        } else {
+            guard UInt64(Data(data.prefix(32)).tronHex, radix: 16) == 32,
+                  let count = UInt64(Data(data.dropFirst(32).prefix(32)).tronHex, radix: 16),
+                  count > 0, count <= 96, data.count >= 64 + Int(count) else { return nil }
+            bytes = Data(data.dropFirst(64).prefix(Int(count)))
+        }
+        guard let value = String(data: bytes, encoding: .utf8), !value.isEmpty,
+              !value.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.contains($0) || [0x202A, 0x202B, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069].contains($0.value)
+              }) else { return nil }
+        return value
+    }
+
+    private func metadata(_ contract: String, _ owner: String, _ method: String) async throws -> String? {
+        let response = try await call("wallet/triggerconstantcontract", arguments(contract, owner, method, ""))
+        guard (response["result"] as? JSON)?["result"] as? Bool == true,
+              let value = (response["constant_result"] as? [String])?.first else { return nil }
+        return Self.metadataText(value)
     }
 
     static func addressBytes(_ value: String) throws -> Data {
@@ -80,26 +132,28 @@ actor TronNode {
         let decimals = try await constant(contract, owner, "decimals()")
         guard decimals <= 36 else { throw LocalTronError.invalidToken }
         _ = try await constant(contract, owner, "balanceOf(address)", abiAddress(owner))
-        return DeviceTronAsset(contract: contract, decimals: Int(decimals))
+        let name = try await metadata(contract, owner, "name()")
+        let symbol = try await metadata(contract, owner, "symbol()")
+        return DeviceTronAsset(contract: contract, decimals: Int(decimals), name: name, symbol: symbol)
     }
 
     func balances(_ asset: DeviceTronAsset, owner: String) async throws -> (token: UInt64, native: UInt64) {
-        async let wallet = call("wallet/getaccount", target(owner))
+        let wallet = try await call("wallet/getaccount", target(owner))
+        guard wallet["address"] != nil else { throw LocalTronError.activation }
         if let contract = asset.contract {
-            async let balance = constant(contract, owner, "balanceOf(address)", abiAddress(owner))
-            return (try await balance, try integer((try await wallet)["balance"] ?? 0))
+            let balance = try await constant(contract, owner, "balanceOf(address)", abiAddress(owner))
+            return (balance, try integer(wallet["balance"] ?? 0))
         }
-        let balance = try integer((try await wallet)["balance"] ?? 0)
+        let balance = try integer(wallet["balance"] ?? 0)
         return (balance, balance)
     }
 
     func quote(sender: String, recipient: String, asset: DeviceTronAsset, raw: UInt64) async throws -> DeviceTronQuote {
         guard raw > 0, raw <= UInt64(Int64.max), sender != recipient else { throw TransferError.recipient }
         let to = try target(recipient)
-        async let fees = call("wallet/getchainparameters")
-        async let funds = balances(asset, owner: sender)
-        async let destination = call("wallet/getaccount", to)
-        let parameters = try await fees
+        let parameters = try await parameters()
+        let balances = try await balances(asset, owner: sender)
+        let resources = try await call("wallet/getaccountresource", target(sender))
         func price(_ key: String) throws -> UInt64 {
             let values = parameters["chainParameter"] as? [JSON]
             let value = try integer(values?.first(where: { $0["key"] as? String == key })?["value"])
@@ -107,32 +161,59 @@ actor TronNode {
             return value
         }
 
+        func remaining(_ limit: String, _ used: String) throws -> UInt64 {
+            let total = try integer(resources[limit] ?? 0)
+            let spent = try integer(resources[used] ?? 0)
+            return total > spent ? total - spent : 0
+        }
+        let bytePrice = try price("getTransactionFee")
+        var bandwidth: UInt64 = 320
         var energy: UInt64 = 0
         var energyCap: UInt64 = 0
-        var reserve = try 512 * price("getTransactionFee")
+        var expected: UInt64 = 0
+        var activation: UInt64 = 0
         if let contract = asset.contract {
             let input = try abiAddress(recipient) + word(raw)
-            async let preview = simulate(contract, sender, "transfer(address,uint256)", input)
-            async let decimals = constant(contract, sender, "decimals()")
-            let simulated = try await preview
-            guard let used = simulated.energy, used > 0, used <= 20_000_000,
-                  simulated.value == 1, try await decimals == UInt64(asset.decimals) else {
-                throw LocalTronError.provider
+            let args = try arguments(contract, sender, "transfer(address,uint256)", input)
+            let simulation = try await call("wallet/triggerconstantcontract", args)
+            guard (simulation["result"] as? JSON)?["result"] as? Bool == true else {
+                throw LocalTronError.executionReverted
             }
-            energy = used
-            energyCap = try energy * price("getEnergyFee") * 5 / 4 + 1
-            reserve += energyCap
-        } else if (try await destination)["address"] == nil {
-            reserve += try price("getCreateNewAccountFeeInSystemContract") + price("getCreateAccountFee")
+            if let output = (simulation["constant_result"] as? [String])?.first,
+               !output.isEmpty, UInt64(output, radix: 16) != 1 { throw LocalTronError.executionReverted }
+            if let rawHex = (simulation["transaction"] as? JSON)?["raw_data_hex"] as? String,
+               rawHex.count.isMultiple(of: 2), (100...2000).contains(rawHex.count) {
+                bandwidth = UInt64(rawHex.count / 2 + 134)
+            }
+            if let used = try? integer(simulation["energy_used"]), used > 0 {
+                energy = used
+            } else {
+                let estimate = try await call("wallet/estimateenergy", args)
+                guard (estimate["result"] as? JSON)?["result"] as? Bool == true,
+                      let used = try? integer(estimate["energy_required"]), used > 0 else {
+                    throw LocalTronError.estimateUnavailable
+                }
+                energy = used
+            }
+            guard energy <= 20_000_000 else { throw LocalTronError.estimateUnavailable }
+            let unit = try price("getEnergyFee")
+            energyCap = energy * unit * 5 / 4 + 1
+            let available = try remaining("EnergyLimit", "EnergyUsed")
+            expected = (energy > available ? energy - available : 0) * unit
+        } else if (try await call("wallet/getaccount", to))["address"] == nil {
+            activation = try price("getCreateNewAccountFeeInSystemContract") + price("getCreateAccountFee")
         }
-
-        let balances = try await funds
+        let free = try remaining("freeNetLimit", "freeNetUsed")
+        let staked = try remaining("NetLimit", "NetUsed")
+        let usableBandwidth = activation > 0 ? staked : max(free, staked)
+        expected += activation + (usableBandwidth < bandwidth ? bandwidth * bytePrice : 0)
+        let reserve = activation + bandwidth * bytePrice + energyCap
         guard balances.token >= raw else { throw TransferError.funds }
         guard reserve <= maxFee else { throw LocalTronError.provider }
         let need = reserve + (asset.contract == nil ? raw : 0)
         guard balances.native >= need else { throw TransferError.feeFunds(missingSun: String(need - balances.native)) }
         return DeviceTronQuote(sender: sender, recipient: recipient, asset: asset, raw: raw,
-                               energy: energy, energyCap: energyCap, reserve: reserve, expires: Date().addingTimeInterval(45))
+                               energy: energy, energyCap: energyCap, reserve: reserve, estimatedBurn: expected, expires: Date().addingTimeInterval(90))
     }
 
     func sign(_ approved: DeviceTronQuote) async throws -> (id: String, payload: Data) {
@@ -199,7 +280,10 @@ actor TronNode {
 
     func broadcast(id: String, payload: Data) async throws -> Bool {
         let acknowledgement = try await post("wallet/broadcasttransaction", payload)
-        return acknowledgement["result"] as? Bool == true && (acknowledgement["txid"] as? String)?.lowercased() == id
+        guard acknowledgement["result"] as? Bool == true else { throw LocalTronError.rejected }
+        let returnedID = (acknowledgement["txid"] as? String) ?? (acknowledgement["txID"] as? String)
+        guard returnedID == nil || returnedID?.lowercased() == id else { throw TransferError.ambiguous }
+        return true
     }
 
     func reconcile(_ attempt: DeviceTronAttempt) async throws -> DeviceTronAttempt {
