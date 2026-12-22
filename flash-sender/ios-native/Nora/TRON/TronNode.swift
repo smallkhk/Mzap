@@ -21,6 +21,8 @@ actor TronNode {
     }
 
     private func retryRead(_ path: String, _ payload: Data) async throws -> JSON {
+        if let preferred = preferredChainstack(),
+           let result = try? await verifiedRead(path, payload, endpoint: preferred) { return result }
         do {
             for retry in 0...2 {
                 do { return try await post(path, payload) }
@@ -36,9 +38,26 @@ actor TronNode {
             throw LocalTronError.rateLimit
         } catch {
             if let failure = error as? LocalTronError, case .credential = failure { throw error }
-            if let configured = Store.key(Self.fallbackSlot), let endpoint = Self.chainstackURL(configured),
+            if preferredChainstack() == nil, let configured = Store.key(Self.fallbackSlot), let endpoint = Self.chainstackURL(configured),
                let fallback = try? await verifiedRead(path, payload, endpoint: endpoint) { return fallback }
+            if let failure = error as? LocalTronError {
+                if case .provider = failure { throw LocalTronError.readFailed(Self.step(for: path)) }
+                throw failure
+            }
+            if error is URLError { throw LocalTronError.readFailed(Self.step(for: path)) }
             throw error
+        }
+    }
+
+    private static func step(for path: String) -> String {
+        switch path {
+        case "wallet/getaccount": "the wallet account"
+        case "wallet/getaccountresource": "available Energy or Bandwidth"
+        case "wallet/getchainparameters": "current network fees"
+        case "wallet/triggerconstantcontract": "contract metadata, balance, or simulation"
+        case "wallet/estimateenergy": "the contract Energy estimate"
+        case "wallet/getnowblock": "the current block needed for signing"
+        default: "the transaction or receipt"
         }
     }
 
@@ -51,7 +70,15 @@ actor TronNode {
         return parsed.url
     }
 
-    private func verifiedRead(_ path: String, _ payload: Data, endpoint: URL) async throws -> JSON {
+    static let preferChainstackKey = "nora.tron.preferChainstack"
+
+    private func preferredChainstack() -> URL? {
+        guard UserDefaults.standard.bool(forKey: Self.preferChainstackKey),
+              let configured = Store.key(Self.fallbackSlot) else { return nil }
+        return Self.chainstackURL(configured)
+    }
+
+    private func verifyMainnet(_ endpoint: URL) async throws {
         if verifiedFallback?.0 != endpoint || Date().timeIntervalSince(verifiedFallback?.1 ?? .distantPast) > 600 {
             let genesis = try await post("wallet/getblockbynum", Data("{\"num\":0}".utf8), at: endpoint)
             guard genesis["blockID"] as? String == "00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc" else {
@@ -59,6 +86,10 @@ actor TronNode {
             }
             verifiedFallback = (endpoint, Date())
         }
+    }
+
+    private func verifiedRead(_ path: String, _ payload: Data, endpoint: URL) async throws -> JSON {
+        try await verifyMainnet(endpoint)
         return try await post(path, payload, at: endpoint)
     }
 
@@ -284,6 +315,7 @@ actor TronNode {
     }
 
     func sign(_ approved: DeviceTronQuote) async throws -> (id: String, payload: Data) {
+        if let endpoint = preferredChainstack() { try await verifyMainnet(endpoint) }
         let fresh = try await quote(sender: approved.sender, recipient: approved.recipient,
                                     asset: approved.asset, raw: approved.raw)
         guard fresh.reserve <= approved.reserve, fresh.energyCap <= approved.energyCap,
@@ -293,13 +325,13 @@ actor TronNode {
               let root = raw["txTrieRoot"] as? String, let parent = raw["parentHash"] as? String,
               let witness = raw["witness_address"] as? String, let rootData = Data(tronHex: root), rootData.count == 32,
               let parentData = Data(tronHex: parent), parentData.count == 32,
-              let witnessData = Data(tronHex: witness), witnessData.count == 21 else { throw LocalTronError.provider }
+              let witnessData = Data(tronHex: witness), witnessData.count == 21 else { throw LocalTronError.chainHead }
         let time = Int64(Date().timeIntervalSince1970 * 1000)
         let timestamp = try integer(raw["timestamp"])
         let number = try integer(raw["number"])
         let version = try integer(raw["version"] ?? 0)
         guard timestamp <= UInt64(Int64.max), number <= UInt64(Int64.max), version <= UInt64(Int32.max),
-              abs(time - Int64(timestamp)) < 90_000 else { throw LocalTronError.provider }
+              abs(time - Int64(timestamp)) < 90_000 else { throw LocalTronError.chainHead }
 
         var header = TronBlockHeader()
         header.timestamp = Int64(timestamp)
@@ -347,7 +379,9 @@ actor TronNode {
     }
 
     func broadcast(id: String, payload: Data) async throws -> Bool {
-        let acknowledgement = try await post("wallet/broadcasttransaction", payload)
+        let endpoint = preferredChainstack()
+        if let endpoint { try await verifyMainnet(endpoint) }
+        let acknowledgement = try await post("wallet/broadcasttransaction", payload, at: endpoint)
         guard acknowledgement["result"] as? Bool == true else {
             let code = acknowledgement["code"] as? String
             if ["SIGERROR", "CONTRACT_VALIDATE_ERROR", "TRANSACTION_EXPIRATION_ERROR"].contains(code) {
@@ -366,7 +400,17 @@ actor TronNode {
         let (info, tx) = try await (receipt, transaction)
         guard (info["id"] as? String)?.lowercased() == attempt.id,
               (tx["txID"] as? String)?.lowercased() == attempt.id,
-              info["blockNumber"] != nil else { return attempt }
+              info["blockNumber"] != nil else {
+            if attempt.state == .checking,
+               let accepted = try? await call("wallet/gettransactionbyid", ["value": attempt.id]),
+               (accepted["txID"] as? String)?.lowercased() == attempt.id,
+               (accepted["raw_data"] as? JSON)?["contract"] != nil {
+                var observed = attempt
+                observed.state = .pending
+                return observed
+            }
+            return attempt
+        }
         var updated = attempt
         updated.fee = try? integer(info["fee"])
         let outcome = (tx["ret"] as? [JSON])?.first?["contractRet"] as? String

@@ -4,9 +4,11 @@ import Security
 import WalletCore
 
 enum LocalTronError: LocalizedError {
-    case rateLimit, rejected, activation, estimateUnavailable, executionReverted, credential, invalidSecret, invalidToken, wrongWallet, provider, outstanding, keychain, signing, approval
+    case readFailed(String), chainHead, rateLimit, rejected, activation, estimateUnavailable, executionReverted, credential, invalidSecret, invalidToken, wrongWallet, provider, outstanding, keychain, signing, approval
     var errorDescription: String? {
         switch self {
+        case .readFailed(let step): "Could not read \(step) from the TRON provider. Check your API key or read fallback in Settings → TRON Wallet."
+        case .chainHead: "The provider returned an invalid or stale TRON block. Review the transfer again."
         case .rateLimit: "TronGrid is rate limiting requests. Add a TronGrid API key in Settings or try again shortly."
         case .rejected: "The network rejected this transfer before accepting it. Review a fresh quote to try again."
         case .activation: "The sending address needs an activated TRON account with TRX for fees."

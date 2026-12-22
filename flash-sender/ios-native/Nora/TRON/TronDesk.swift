@@ -247,6 +247,7 @@ struct TronWalletSettings: View {
     @State private var removeWallet = false
     @State private var apiKey = ""
     @State private var fallbackEndpoint = ""
+    @AppStorage(TronNode.preferChainstackKey) private var preferChainstack = false
     @State private var hasFallback = Store.key(TronNode.fallbackSlot) != nil
     @State private var keyIssue: String?
     @State private var hasAPIKey = Store.key(TronNode.providerKeySlot) != nil
@@ -277,7 +278,7 @@ struct TronWalletSettings: View {
                 }
             }
             if !model.fixture {
-                Section("TronGrid connection") {
+                Section("TRON network connection") {
                     SecureField(hasAPIKey ? "API key saved" : "TronGrid API key", text: $apiKey)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Save API key") {
@@ -303,7 +304,7 @@ struct TronWalletSettings: View {
                     SecureField(hasFallback ? "Chainstack fallback saved" : "Chainstack Mainnet HTTPS endpoint",
                                 text: $fallbackEndpoint)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Save read fallback") {
+                    Button("Save Chainstack endpoint") {
                         let endpoint = fallbackEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard TronNode.chainstackURL(endpoint) != nil else {
                             keyIssue = "Enter a Chainstack HTTPS endpoint from your dashboard."
@@ -317,9 +318,11 @@ struct TronWalletSettings: View {
                         } catch { keyIssue = LocalTronError.keychain.localizedDescription }
                     }.disabled(fallbackEndpoint.isEmpty)
                     if hasFallback {
-                        Button("Remove read fallback", role: .destructive) {
+                        Toggle("Use Chainstack as primary node", isOn: $preferChainstack)
+                        Button("Remove Chainstack endpoint", role: .destructive) {
                             Store.removeKey(TronNode.fallbackSlot)
                             hasFallback = false
+                            preferChainstack = false
                         }
                     }
                     if let keyIssue { Text(keyIssue).font(.footnote) }

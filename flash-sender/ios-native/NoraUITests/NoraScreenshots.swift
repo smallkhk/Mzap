@@ -132,6 +132,25 @@ final class NoraThemeCaptures: XCTestCase {
     func testEmber() { captureTheme("ember") }
     func testCircuit() { captureTheme("circuit") }
 
+    func testThemeSelectionPersists() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--nora-theme-fixture", "--nora-theme=lagoon"]
+        app.launch()
+        let menu = app.buttons["Nora navigation"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        menu.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        let circuit = app.buttons["theme-circuit"]
+        for _ in 0..<4 where !circuit.isHittable { app.swipeUp() }
+        XCTAssertTrue(circuit.isHittable)
+        circuit.tap()
+        app.terminate()
+        app.launchArguments = ["--nora-theme-fixture"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Max"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["key-9"].exists)
+    }
+
     private func captureTheme(_ name: String) {
         let app = XCUIApplication()
         app.launchArguments = ["--nora-theme-fixture", "--nora-theme=" + name]

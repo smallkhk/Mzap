@@ -9,3 +9,18 @@ TRX is built in. Use **Add token by contract** in **Settings → TRON Wallet** f
 The Send and Review screens use the mint airplane artwork from the design direction. Send uses the native decimal keyboard and shares amount, recipient, paste and scan controls across assets. History includes local TRON and backend records.
 
 The GitHub Actions workflow archives an unsigned IPA on Xcode 16.4. The unsigned output requires Apple signing before it can be installed. Configure your team, provisioning profile and bundle identifier in Xcode for a signed device build. There are no test steps in the revised build workflow. Mainnet transfers have not been conducted as part of implementation.
+
+### Connection and fees
+
+Set an optional TronGrid API key under **Settings → TRON Wallet**. This is a provider credential, separate from the private key or recovery phrase. A Chainstack HTTPS endpoint can be a read fallback or the primary node for reads and broadcast. Nora checks that its genesis block matches TRON Mainnet before use. Broadcast is attempted once on the selected primary node. Unknown results keep the original transaction ID. Once acknowledged, a transfer can remain pending in History while you start another.
+
+The review separates expected TRX burn, the funding reserve, and the on-chain contract Energy limit. The reserve allows for resources changing before inclusion. Receipt fees come from the solidified transaction. Nora adds no service fee. Token name, symbol and decimals are read by contract, and custom token metadata is unverified.
+
+Reference documentation
+- https://developers.tron.network/reference/rate-limits
+- https://developers.tron.network/reference/select-network
+- https://developers.tron.network/docs/set-feelimit
+- https://developers.tron.network/reference/broadcasttransaction
+- https://chainstack.com/build-better-with-tron/
+- https://www.quicknode.com/docs/tron/api-overview
+- https://docs.getblock.dev/api-reference/tron-trx/tron-rest-api/
