@@ -3,6 +3,9 @@ import SwiftUI
 @main
 struct NoraApp: App {
     @StateObject private var model = SendModel()
+    @StateObject private var tron = DeviceTronModel()
+    @AppStorage("nora.send.usesTRON") private var usingTron = true
+    @State private var showTronSettings = false
     @AppStorage("nora.standalone.appearance") private var appearance = "light"
     @AppStorage("nora.welcomed") private var welcomed = false
     @Environment(\.scenePhase) private var scene
@@ -40,15 +43,21 @@ struct NoraApp: App {
                                 SendView(model: model) { tab = 1 }.tag(0)
                                     .tabItem { Label("Send", systemImage: "arrow.up.right") }
                             } else {
-                                TronDesk().tag(0)
-                                    .tabItem { Label("TRON", systemImage: "triangle") }
-                                SendView(model: model) { tab = 1 }.tag(3)
-                                    .tabItem { Label("Backend", systemImage: "arrow.up.right") }
+                                UnifiedSendView(backend: model, tron: tron, usingTron: $usingTron) {
+                                    tab = 1
+                                } openSettings: {
+                                    showTronSettings = usingTron
+                                    tab = 2
+                                }
+                                .tag(0).tabItem { Label("Send", systemImage: "arrow.up.right") }
                             }
-                            HistoryView(model: model) { tab = 0 }.tag(1)
-                                .tabItem { Label("History", systemImage: "clock") }
-                            SettingsView(model: model, appearance: $appearance).tag(2)
-                                .tabItem { Label("Settings", systemImage: "gearshape") }
+                            HistoryView(model: model, tron: tron) {
+                                if !model.fixture { usingTron = false }
+                                tab = 0
+                            }
+                            .tag(1).tabItem { Label("History", systemImage: "clock") }
+                            SettingsView(model: model, tron: tron, appearance: $appearance, showTronWallet: $showTronSettings)
+                                .tag(2).tabItem { Label("Settings", systemImage: "gearshape") }
                         }
                     }.background(NoraColor.canvas)
                 } else {

@@ -44,7 +44,9 @@ struct AboutView: View {
 
 struct SettingsView: View {
     @ObservedObject var model: SendModel
+    @ObservedObject var tron: DeviceTronModel
     @Binding var appearance: String
+    @Binding var showTronWallet: Bool
     @State private var url = ""
     @State private var secret = ""
     @State private var testing = false
@@ -55,6 +57,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !model.fixture {
+                    Section("Wallets") {
+                        Button { showTronWallet = true } label: {
+                            LabeledContent("TRON Wallet", value: tron.address == nil ? "Import" : "On this iPhone")
+                        }
+                    }
+                }
                 Section("Connection") {
                     LabeledContent("Backend", value: model.connected ? "Connected" : "Disconnected")
                     LabeledContent("Transfers", value: model.compatible ? "Backend wallet available" : "Unavailable")
@@ -87,7 +96,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("Privacy") {
-                    Text("Funds are held by the connected server. Installation credentials are stored in this device’s Keychain.")
+                    Text("The TRON wallet is held on this iPhone. Other supported wallets are held by the connected backend.")
                     Button("Clear saved recipients", role: .destructive) { clear = true }
                     Button("Sign out", role: .destructive) { signOut = true }
                         .disabled(model.endpoint == nil || model.busy || model.unresolved != nil)
@@ -97,6 +106,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .navigationDestination(isPresented: $showTronWallet) {
+                TronWalletSettings(model: tron)
+            }
             .confirmationDialog("Clear saved recipients?", isPresented: $clear, titleVisibility: .visible) {
                 Button("Clear saved recipients", role: .destructive) { model.clearRecipients() }
             }

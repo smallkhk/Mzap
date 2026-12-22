@@ -136,253 +136,6 @@ final class DeviceTronModel: ObservableObject {
     }
 }
 
-struct TronDesk: View {
-    @StateObject private var model = DeviceTronModel()
-    @State private var showImport = false
-    @State private var showToken = false
-    @State private var showScanner = false
-    @State private var showWallet = false
-    @State private var confirmRemove = false
-    @State private var showActivity = false
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 52
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    heading
-                    if let address = model.address {
-                        wallet(address)
-                        if let pending = model.pending { activity(pending) }
-                        form
-                    } else {
-                        Text("Send TRX and TRC‑20 tokens with a wallet on this iPhone.")
-                            .font(.title3).foregroundStyle(.secondary)
-                        Button("Import TRON wallet") { showImport = true }
-                            .buttonStyle(NoraButton())
-                        Text("Network fees are paid in TRX.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let issue = model.issue {
-                        Label(issue, systemImage: "exclamationmark.circle").font(.footnote)
-                    }
-                }
-                .frame(maxWidth: 560, alignment: .leading)
-                .padding(.horizontal, 22).padding(.vertical, 18)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Color(uiColor: .systemBackground))
-            .navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom) {
-                if model.address != nil && model.pending == nil {
-                    Button(model.busy ? "Checking network…" : "Review transfer") {
-                        Task { await model.review() }
-                    }
-                    .buttonStyle(NoraButton())
-                    .disabled(!model.canReview)
-                    .frame(maxWidth: 560).padding(.horizontal, 22).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity).background(.bar)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 6) { NoraMark(size: 22); Text("Nora").font(.headline) }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showActivity = true } label: { Image(systemName: "clock.arrow.circlepath") }
-                        .accessibilityLabel("TRON activity")
-                    if model.address != nil {
-                        Button { showWallet = true } label: { Image(systemName: "wallet.bifold") }
-                            .accessibilityLabel("Manage TRON wallet")
-                    }
-                }
-            }
-            .task(id: (model.address ?? "") + model.asset.id) { await model.refresh() }
-            .sheet(isPresented: $showImport) {
-                TronInputSheet(title: "Import TRON wallet", prompt: "Private key or 12 recovery words", secure: true) {
-                    try model.importWallet($0)
-                }
-            }
-            .sheet(isPresented: $showToken) {
-                TronInputSheet(title: "Add TRC‑20 token", prompt: "Verified contract address", secure: false) {
-                    try await model.addToken($0)
-                }
-            }
-            .sheet(isPresented: $showScanner) {
-                NavigationStack {
-                    Scanner { address in
-                        showScanner = false
-                        if (try? TronNode.addressBytes(address)) != nil { model.recipient = address }
-                        else { model.issue = TransferError.recipient.localizedDescription }
-                    } onError: { message in showScanner = false; model.issue = message }
-                    .navigationTitle("Scan TRON address").toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showScanner = false } }
-                    }
-                }
-            }
-            .sheet(isPresented: $showWallet) {
-                NavigationStack {
-                    List {
-                        if let address = model.address { AddressDetail(title: "TRON Mainnet address", value: address) }
-                        Button("Remove wallet from this iPhone", role: .destructive) { confirmRemove = true }
-                            .disabled(model.pending != nil)
-                    }
-                    .navigationTitle("TRON wallet")
-                    .confirmationDialog("Remove the local wallet?", isPresented: $confirmRemove, titleVisibility: .visible) {
-                        Button("Remove wallet", role: .destructive) { model.disconnect(); showWallet = false }
-                    } message: { Text("You will need the original private key or recovery phrase to import it again.") }
-                }
-            }
-            .sheet(isPresented: $showActivity) {
-                NavigationStack {
-                    List(model.attempts.filter { $0.sender == model.address }) { attempt in activity(attempt) }
-                        .overlay {
-                            if model.attempts.filter({ $0.sender == model.address }).isEmpty {
-                                ContentUnavailableView("No TRON transfers", systemImage: "clock")
-                            }
-                        }
-                        .navigationTitle("TRON activity")
-                        .refreshable { await model.check() }
-                }
-            }
-            .sheet(item: $model.quote) { approved in review(approved) }
-        }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("TRON  /  MAINNET", systemImage: "triangle.fill")
-                .font(.caption.weight(.bold).monospaced()).tracking(1.2)
-                .foregroundStyle(NoraColor.tron)
-            Text("Send on TRON")
-                .font(.system(size: titleSize, weight: .regular, design: .serif))
-                .tracking(-2)
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
-
-    private func wallet(_ address: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("On this iPhone", systemImage: "iphone")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Button { UIPasteboard.general.string = address } label: {
-                    Label("Copy wallet address", systemImage: "square.on.square").labelStyle(.iconOnly)
-                        .frame(width: 44, height: 44)
-                }.tint(.white)
-            }
-            Text(address).font(.caption.monospaced()).textSelection(.enabled)
-            Text(model.balance.map { "\($0)  \(model.asset.label)" } ?? "Balance unavailable")
-                .font(.title2.monospacedDigit()).accessibilityAddTraits(.isHeader)
-        }
-        .foregroundStyle(.white).padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 0.15, green: 0.16, blue: 0.14), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            labeled("Asset") {
-                Menu {
-                    ForEach([DeviceTronAsset.trx] + model.tokens) { asset in
-                        Button(asset.label) { model.asset = asset }
-                    }
-                    Button("Add token by contract", systemImage: "plus") { showToken = true }
-                } label: {
-                    HStack {
-                        Text(model.asset.label).font(.headline)
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down")
-                    }.frame(minHeight: 44)
-                }
-            }
-            Divider()
-            labeled("Amount") {
-                TextField("0.00", text: $model.amount)
-                    .font(.largeTitle.monospacedDigit()).keyboardType(.decimalPad)
-                    .frame(minHeight: 52).accessibilityLabel("Amount")
-            }
-            Divider()
-            labeled("Recipient") {
-                TextField("TRON address", text: $model.recipient)
-                    .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .frame(minHeight: 44).accessibilityLabel("Recipient address")
-                HStack(spacing: 18) {
-                    Button("Paste", systemImage: "document.on.clipboard") {
-                        if let value = UIPasteboard.general.string { model.recipient = value }
-                    }.frame(minHeight: 44)
-                    Button("Scan", systemImage: "qrcode.viewfinder") { showScanner = true }.frame(minHeight: 44)
-                }.font(.subheadline.weight(.semibold))
-            }
-        }
-    }
-
-    private func labeled<Content: View>(_ text: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    private func review(_ approved: DeviceTronQuote) -> some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("TRON MAINNET").font(.caption.monospaced().weight(.bold))
-                    Text(approved.display).font(.largeTitle.monospacedDigit())
-                    Text(approved.asset.label).font(.headline)
-                    AddressDetail(title: "From this iPhone", value: approved.sender)
-                    AddressDetail(title: "Recipient", value: approved.recipient)
-                    if let contract = approved.asset.contract {
-                        AddressDetail(title: "Unverified token contract", value: contract)
-                    }
-                    Divider()
-                    if let reserve = ExactAmount.display(String(approved.reserve), decimals: 6) {
-                        Text("TRX fee reserve · \(reserve) TRX").monospacedDigit()
-                    }
-                    if let cap = ExactAmount.display(String(approved.energyCap), decimals: 6), approved.energy > 0 {
-                        Text("Contract Energy cap · \(cap) TRX").monospacedDigit()
-                    }
-                    Text("This sends real assets on TRON Mainnet.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.frame(maxWidth: 560, alignment: .leading).padding(22).frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Review transfer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Edit") { model.quote = nil }.disabled(model.busy) }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button(model.busy ? "Authorizing…" : "Send on Mainnet") { Task { await model.send(approved) } }
-                    .buttonStyle(NoraButton()).disabled(model.busy)
-                    .padding(.horizontal, 22).padding(.vertical, 8).background(.bar)
-            }
-        }.interactiveDismissDisabled(model.busy)
-    }
-
-    private func activity(_ entry: DeviceTronAttempt) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(entry.state.rawValue).font(.headline)
-            if !entry.state.outstanding {
-                Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened)).font(.caption)
-            }
-            Text("\(ExactAmount.display(entry.amount, decimals: entry.asset.decimals) ?? entry.amount)  \(entry.asset.label)")
-                .font(.subheadline.monospacedDigit())
-            AddressDetail(title: "Recipient", value: entry.recipient)
-            if let fee = entry.fee, let display = ExactAmount.display(String(fee), decimals: 6) {
-                Text("Fee · \(display) TRX").font(.caption)
-            }
-            if let url = URL(string: "https://tronscan.org/#/transaction/" + entry.id) {
-                Link("Open in TRONSCAN", destination: url).frame(minHeight: 44)
-            }
-            if entry.state.outstanding {
-                Button("Check status") { Task { await model.check() } }.frame(minHeight: 44).disabled(model.busy)
-            }
-        }
-    }
-}
-
 private struct TronInputSheet: View {
     let title: String
     let prompt: String
@@ -419,5 +172,60 @@ private struct TronInputSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
         }
         .interactiveDismissDisabled(busy)
+    }
+}
+
+struct TronWalletSettings: View {
+    @ObservedObject var model: DeviceTronModel
+    @State private var importWallet = false
+    @State private var addToken = false
+    @State private var removeWallet = false
+
+    var body: some View {
+        Form {
+            Section("TRON Mainnet") {
+                if let address = model.address {
+                    AddressDetail(title: "On this iPhone", value: address)
+                    Button("Copy address", systemImage: "document.on.document") {
+                        UIPasteboard.general.string = address
+                    }
+                    Button("Remove local wallet", role: .destructive) { removeWallet = true }
+                        .disabled(model.busy || model.pending != nil)
+                } else {
+                    Button("Import TRON wallet", systemImage: "wallet.bifold") { importWallet = true }
+                }
+            }
+            if model.address != nil {
+                Section("TRC‑20 tokens") {
+                    ForEach(model.tokens) { token in
+                        if let contract = token.contract {
+                            AddressDetail(title: "Token contract", value: contract)
+                        }
+                    }
+                    Button("Add token by contract", systemImage: "plus") { addToken = true }
+                        .disabled(model.busy)
+                }
+            }
+            if let issue = model.issue {
+                Text(issue).font(.footnote)
+            }
+        }
+        .navigationTitle("TRON Wallet")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $importWallet) {
+            TronInputSheet(title: "Import TRON wallet", prompt: "Private key or 12 recovery words", secure: true) {
+                try model.importWallet($0)
+            }
+        }
+        .sheet(isPresented: $addToken) {
+            TronInputSheet(title: "Add TRC‑20 token", prompt: "TRC‑20 contract address", secure: false) {
+                try await model.addToken($0)
+            }
+        }
+        .confirmationDialog("Remove the local wallet?", isPresented: $removeWallet, titleVisibility: .visible) {
+            Button("Remove wallet", role: .destructive) { model.disconnect() }
+        } message: {
+            Text("You will need the original private key or recovery phrase to import it again.")
+        }
     }
 }

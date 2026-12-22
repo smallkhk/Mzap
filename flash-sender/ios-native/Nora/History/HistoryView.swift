@@ -3,6 +3,7 @@ import UIKit
 
 struct HistoryView: View {
     @ObservedObject var model: SendModel
+    @ObservedObject var tron: DeviceTronModel
     var onReuse: () -> Void
     @State private var search = ""
     @State private var status = "All"
@@ -11,6 +12,32 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             List {
+                if !localRecords.isEmpty {
+                    Section("TRON Mainnet") {
+                        ForEach(localRecords) { entry in
+                            DisclosureGroup {
+                                AddressDetail(title: "Recipient", value: entry.recipient)
+                                AddressDetail(title: "Transaction ID", value: entry.id)
+                                if let fee = entry.fee, let display = ExactAmount.display(String(fee), decimals: 6) {
+                                    Text("Fee · \(display) TRX").font(.footnote)
+                                }
+                                if let url = URL(string: "https://tronscan.org/#/transaction/" + entry.id) {
+                                    Link("Open in TRONSCAN", destination: url).frame(minHeight: 44)
+                                }
+                                if entry.state.outstanding {
+                                    Button("Check status") { Task { await tron.check() } }.disabled(tron.busy)
+                                    if let issue = tron.issue { Text(issue).font(.footnote) }
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("\(ExactAmount.display(entry.amount, decimals: entry.asset.decimals) ?? entry.amount) \(entry.asset.label)")
+                                        .font(.headline.monospacedDigit())
+                                    Text(entry.state.rawValue).font(.subheadline).foregroundStyle(NoraColor.muted)
+                                }.padding(.vertical, 4)
+                            }
+                        }
+                    }
+                }
                 if let reference = model.unresolved, !model.records.contains(where: { $0.clientRef == reference }) {
                     Section {
                         Text(TransferError.ambiguous.localizedDescription)
@@ -36,24 +63,48 @@ struct HistoryView: View {
                         }
                     }
                 }
-                if filtered.isEmpty && model.unresolved == nil {
+                if filtered.isEmpty && localRecords.isEmpty && model.unresolved == nil {
                     ContentUnavailableView("No transfers", systemImage: "clock",
                                            description: Text("Transfers appear here after confirmation is requested."))
                 }
             }
             .navigationTitle("History")
             .searchable(text: $search, prompt: "Recipient or transaction ID")
-            .refreshable { await model.refreshHistory() }
+            .refreshable {
+                async let backend: Void = model.refreshHistory()
+                await tron.check()
+                await backend
+            }
             .toolbar {
                 Menu("Filters", systemImage: "line.3.horizontal.decrease.circle") {
                     Picker("Status", selection: $status) {
                         ForEach(["All", "Pending", "Confirmed", "Failed"], id: \.self) { Text($0) }
                     }
                     Picker("Network", selection: $network) {
-                        ForEach(["All"] + Set(model.records.map(networkLabel)).sorted(), id: \.self) { Text($0) }
+                        ForEach(["All"] + networks, id: \.self) { Text($0) }
                     }
                 }
             }
+        }
+    }
+
+    private var networks: [String] {
+        var entries = Set(model.records.map(networkLabel))
+        if !model.fixture && tron.attempts.contains(where: { $0.sender == tron.address }) {
+            entries.insert("TRON Mainnet")
+        }
+        return entries.sorted()
+    }
+
+    private var localRecords: [DeviceTronAttempt] {
+        guard !model.fixture, network == "All" || network == "TRON Mainnet" else { return [] }
+        return tron.attempts.filter { entry in
+            entry.sender == tron.address
+                && (search.isEmpty || entry.recipient.localizedCaseInsensitiveContains(search)
+                    || entry.id.localizedCaseInsensitiveContains(search))
+                && (status == "All" || (status == "Pending" && entry.state.outstanding)
+                    || (status == "Confirmed" && entry.state == .confirmed)
+                    || (status == "Failed" && entry.state == .failed))
         }
     }
 
