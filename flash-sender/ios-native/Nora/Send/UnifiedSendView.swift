@@ -17,6 +17,8 @@ struct UnifiedSendView: View {
     @State private var saveRecipient = false
     @State private var recipientLabel = ""
     @FocusState private var amountFocused: Bool
+    @FocusState private var recipientFocused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize = 58
 
     private var amount: Binding<String> {
@@ -45,11 +47,10 @@ struct UnifiedSendView: View {
             ScrollView {
                 VStack(spacing: 6) {
                     heading
-                    if tron.fixture { Text("FIXTURE · NO FUNDS").font(.caption2) }
                     themedAmount
                     if theme.isKeypad {
                         VStack(spacing: 5) { recipientPanel; keypad }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 3)
                             .background(theme.surface, in: RoundedRectangle(cornerRadius: 22))
                     } else {
                         recipientPanel
@@ -80,7 +81,7 @@ struct UnifiedSendView: View {
             .task(id: (tron.address ?? "") + "/" + tron.asset.id) { await tron.refresh() }
             .sheet(isPresented: $picker) { assetPicker }
             .sheet(isPresented: $scan) { scanner }
-            .sheet(item: $tron.quote) { quote in
+            .fullScreenCover(item: $tron.quote) { quote in
                 FlightReview(
                     amount: "\(quote.display) \(quote.asset.label)", from: quote.sender, to: quote.recipient,
                     network: "TRON Mainnet",
@@ -93,7 +94,7 @@ struct UnifiedSendView: View {
                     if tron.pending != nil { await tron.refresh() }
                 }
             }
-            .sheet(item: $backend.quote) { quote in
+            .fullScreenCover(item: $backend.quote) { quote in
                 FlightReview(
                     amount: "\(quote.amountDisplay) \(quote.symbol)", from: quote.from, to: quote.to,
                     network: "\(quote.network.name) · \(quote.network.environment)",
@@ -165,6 +166,7 @@ struct UnifiedSendView: View {
         switch theme {
         case .lagoon:
             ThemeArtwork(kind: .lagoon(review: false)).frame(height: 132).padding(.top, -17)
+                .overlay(alignment: .topTrailing) { if tron.fixture { fixtureMark } }
             assetButton.frame(maxWidth: 245)
             amountEntry
         case .ember:
@@ -175,9 +177,10 @@ struct UnifiedSendView: View {
                     amountEntry.padding(.horizontal, 56)
                 }
             }.frame(height: 288).padding(.top, -22)
+                .overlay(alignment: .topTrailing) { if tron.fixture { fixtureMark } }
         case .circuit:
             assetButton
-            amountEntry.padding(.horizontal, 15).frame(minHeight: 142)
+            amountEntry.padding(.horizontal, 15).frame(minHeight: 151)
                 .modifier(ThemePlate(theme: theme, fill: theme.accent))
             shortcuts.padding(.vertical, 10)
         }
@@ -191,16 +194,21 @@ struct UnifiedSendView: View {
         } label: {
             HStack(spacing: 12) {
                 networkIcon.frame(width: 27, height: 27)
-                Text(symbol).font(theme.type(theme == .circuit ? 28 : 21))
-                Spacer(minLength: 16)
+                Text(symbol).font(theme.type(theme == .circuit ? 28 : 21)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: theme == .ember ? 4 : 12)
                 Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+            .padding(.horizontal, theme == .ember ? 12 : 20).padding(.vertical, 8)
             .frame(minHeight: theme == .ember ? 44 : 49)
             .modifier(ThemePlate(theme: theme, fill: theme.surface, radius: theme == .circuit ? 15 : 24))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Asset, \(symbol)")
+    }
+
+    private var fixtureMark: some View {
+        Text("FIXTURE · NO FUNDS").font(.system(size: 8, weight: .semibold))
+            .foregroundStyle(theme.muted).padding(3).accessibilityHidden(true)
     }
 
     private var amountEntry: some View {
@@ -331,13 +339,45 @@ struct UnifiedSendView: View {
                 Capsule().fill(theme.border).frame(width: 46, height: 5)
                     .frame(maxWidth: .infinity).accessibilityHidden(true)
             }
-            Text(theme == .ember ? "RECIPIENT" : "Recipient").font(theme.type(16))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { recipientField.frame(minWidth: 120); recipientActions }
-                VStack(alignment: .leading, spacing: 4) { recipientField; recipientActions }
+            if theme == .circuit && !textSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Recipient").font(theme.type(15))
+                        recipientField
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                    .modifier(ThemePlate(theme: theme, fill: theme.surface, radius: 12))
+                    Button {
+                        if let value = UIPasteboard.general.string { fill(value) }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: "document.on.clipboard")
+                            Text("Paste").font(.caption.bold())
+                        }.frame(width: 57, height: 64)
+                            .modifier(ThemePlate(theme: theme, fill: theme.surface, radius: 12))
+                    }.buttonStyle(ThemePress(theme: theme))
+                    Button { scan = true } label: {
+                        Image(systemName: "viewfinder").font(.title2)
+                            .frame(width: 49, height: 64)
+                            .modifier(ThemePlate(theme: theme, fill: theme.surface, radius: 12))
+                    }.buttonStyle(ThemePress(theme: theme)).accessibilityLabel("Scan recipient")
+                }
+            } else {
+                Text(theme == .ember ? "RECIPIENT" : "Recipient").font(theme.type(16))
+                Group {
+                    if textSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 4) { recipientField; recipientActions }
+                    } else {
+                        HStack(spacing: 7) {
+                            recipientField.frame(maxWidth: .infinity)
+                            Divider().frame(height: 24)
+                            recipientActions.fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }.padding(.horizontal, 10)
+                    .modifier(ThemePlate(theme: theme, fill: theme.key, radius: 16))
             }
-            .padding(.horizontal, 12)
-            .modifier(ThemePlate(theme: theme, fill: theme.key, radius: theme == .circuit ? 13 : 16))
             if !usingTron {
                 HStack(spacing: 16) {
                     if !backend.includedRecipients.isEmpty {
@@ -360,18 +400,33 @@ struct UnifiedSendView: View {
             }
         }
         .padding(theme == .circuit ? 3 : 7)
-        .modifier(ThemePlate(theme: theme, fill: theme.surface, outlined: theme != .lagoon))
+        .background {
+            if theme != .circuit {
+                Color.clear.modifier(ThemePlate(theme: theme, fill: theme.surface, outlined: theme == .ember))
+            }
+        }
     }
 
     private var recipientField: some View {
-        TextField("Wallet address", text: recipient)
-            .font(.body.monospaced())
+        let full = recipient.wrappedValue
+        let abbreviated = tron.fixture && usingTron && full == tron.recipient ? "TQ7f…9M2k"
+            : full.count > 19 ? String(full.prefix(7)) + "…" + String(full.suffix(6)) : full
+        return TextField("Wallet address", text: recipient)
+            .focused($recipientFocused)
+            .font(theme.type(theme == .circuit ? 19 : 17, .semibold))
+            .foregroundStyle(!recipientFocused && !full.isEmpty ? Color.clear : theme.ink)
+            .overlay(alignment: .leading) {
+                if !recipientFocused && !full.isEmpty {
+                    Text(abbreviated).font(theme.type(theme == .circuit ? 19 : 17, .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.75).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .frame(minHeight: 48).accessibilityLabel("Recipient address")
+            .frame(minHeight: 44).accessibilityLabel("Recipient address").accessibilityValue(full)
     }
 
     private var recipientActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button("Paste", systemImage: "document.on.clipboard") {
                 if let value = UIPasteboard.general.string { fill(value) }
             }.frame(minHeight: 44)
@@ -522,7 +577,7 @@ private struct FlightReview: View {
                         .frame(width: 44, height: 44)
                         .background(theme == .circuit ? theme.surface : .clear)
                 }.accessibilityLabel("Back").disabled(busy)
-                Text("Review transfer").font(theme.type(theme.reviewTitle, theme == .circuit ? .black : .bold))
+                Text("Review transfer").font(theme.type(theme.reviewTitle + 2, theme == .circuit ? .black : .bold))
                     .accessibilityAddTraits(.isHeader)
                 reviewArt.frame(height: theme == .lagoon ? 173 : theme == .ember ? 118 : 139)
                 Text(amount).font(theme.type(reviewScale * theme.reviewSize / 55, theme == .circuit ? .black : .bold, numbers: true))
@@ -558,7 +613,7 @@ private struct FlightReview: View {
                         submit()
                     }.disabled(disabled)
                 }
-            }.frame(maxWidth: 460).padding(.horizontal, 20).padding(.vertical, 12)
+            }.frame(maxWidth: 460).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, theme == .ember ? 49 : theme == .lagoon ? 34 : 24)
                 .frame(maxWidth: .infinity).background(theme.canvas)
         }
         .interactiveDismissDisabled(busy)
@@ -622,7 +677,7 @@ private struct FlightReview: View {
                     Path { line in line.move(to: .zero); line.addLine(to: CGPoint(x: 460, y: 0)) }
                         .stroke(.white, style: StrokeStyle(lineWidth: 1, dash: [5, 4])).frame(height: 1).clipped()
                 } else { Divider() }
-                row("Total incl. reserve", total, "calculator", total: true)
+                row("Total", total, "calculator", total: true)
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 7)

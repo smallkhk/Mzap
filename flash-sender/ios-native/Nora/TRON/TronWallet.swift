@@ -18,7 +18,7 @@ enum LocalTronError: LocalizedError {
         case .invalidSecret: "Enter a valid TRON private key or 12-word recovery phrase."
         case .invalidToken: "This address did not return supported TRC‑20 token metadata."
         case .wrongWallet: "The reviewed transfer does not match the current device wallet."
-        case .provider: "TronGrid could not verify the account, fee, or transaction. Try again shortly."
+        case .provider: "The TRON node returned incomplete data. Check the active connection in Settings → TRON Wallet."
         case .outstanding: "Check the pending transfer before sending again."
         case .keychain: "The iPhone could not access the protected wallet."
         case .signing: "The device could not sign the reviewed transfer."
